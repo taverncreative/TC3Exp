@@ -83,13 +83,20 @@ function mergeOneField(
   );
 
   const typography = resolvePreset(effectiveTypographyPresetId, presets);
+  // Apply per-field letter_spacing and text_transform overrides on top of preset
+  if (override?.letter_spacing_em != null) {
+    typography.letter_spacing_em = override.letter_spacing_em;
+  }
+  if (override?.text_transform != null) {
+    typography.text_transform = override.text_transform as typeof typography.text_transform;
+  }
   const connectorTypography = effectiveConnectorPresetId
     ? resolvePreset(effectiveConnectorPresetId, presets)
     : null;
 
   return {
     field_key: base.field_key,
-    label: base.label,
+    label: pick(override?.label, base.label),
     side: base.side,
     section: base.section,
     field_type: base.field_type,
@@ -109,6 +116,7 @@ function mergeOneField(
     max_font_size_pt: pick(override?.max_font_size_pt, base.max_font_size_pt),
     names_connector: pick(override?.names_connector, base.names_connector),
     connector_typography: connectorTypography,
+    connector_font_size_pt: override?.connector_font_size_pt ?? null,
     names_line_spacing_mm: pick(
       override?.names_line_spacing_mm,
       base.names_line_spacing_mm
@@ -116,7 +124,7 @@ function mergeOneField(
     names_on_one_line: override?.names_on_one_line ?? base.names_on_one_line ?? false,
     stroke_weight_px: pick(override?.stroke_weight_px, base.stroke_weight_px) ?? 0,
     display_format: pick(override?.display_format, base.display_format),
-    is_hidden: override?.is_hidden ?? false,
+    is_hidden: override?.is_hidden ?? base.is_hidden ?? false,
   };
 }
 

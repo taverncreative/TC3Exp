@@ -122,6 +122,8 @@ export interface LayoutTemplateField {
   stroke_weight_px: number | null;
   // date/time config
   display_format: string | null;
+  // visibility
+  is_hidden: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -253,6 +255,7 @@ export interface DPIFieldOverride {
   dpi_id: string;
   layout_field_id: string;
   // All nullable: null = inherit from base field
+  label: string | null;
   y_position_mm: number | null;
   x_center_mm: number | null;
   width_pct: number | null;
@@ -272,6 +275,9 @@ export interface DPIFieldOverride {
   stroke_weight_px: number | null;
   display_format: string | null;
   is_hidden: boolean | null;
+  letter_spacing_em: number | null;
+  text_transform: string | null;
+  connector_font_size_pt: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -452,6 +458,7 @@ export interface EffectiveFieldDefinition {
   // paired_names config
   names_connector: string | null;
   connector_typography: TypographyPresetSnapshot | null;
+  connector_font_size_pt: number | null;
   names_line_spacing_mm: number | null;
   names_on_one_line: boolean;
   stroke_weight_px: number;

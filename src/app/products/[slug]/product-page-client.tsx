@@ -64,10 +64,20 @@ export function ProductPageClient({
   // Page modes: 'info' (product page) or 'designing' (personalisation panel open)
   const [designing, setDesigning] = useState(false);
   const [values, setValues] = useState<CustomerFieldValues>({});
+  const [disabledFields, setDisabledFields] = useState<Set<string>>(new Set());
   const [accentSwatchId, setAccentSwatchId] = useState(defaultSwatch.id);
   const [accentHex, setAccentHex] = useState(defaultSwatch.hex_value);
   const [quantity, setQuantity] = useState(25);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+
+  const toggleField = (fieldKey: string) => {
+    setDisabledFields((prev) => {
+      const next = new Set(prev);
+      if (next.has(fieldKey)) next.delete(fieldKey);
+      else next.add(fieldKey);
+      return next;
+    });
+  };
 
   const effectiveState = useMemo(
     () =>
@@ -105,9 +115,9 @@ export function ProductPageClient({
   const router = useRouter();
 
   const handleContinue = () => {
-    // Validate required fields
+    // Validate required fields (skip disabled fields — customer toggled them off)
     const requiredFields = effectiveState.fields.filter(
-      (f) => f.side === 'front' && f.is_required && f.field_type !== 'static_copy'
+      (f) => f.side === 'front' && f.is_required && f.field_type !== 'static_copy' && !disabledFields.has(f.field_key)
     );
     const missing = requiredFields.filter((f) => {
       const val = values[f.field_key];
@@ -178,7 +188,10 @@ export function ProductPageClient({
         <div className="lg:grid lg:grid-cols-5 lg:gap-10">
           {/* Left: Preview — 3/5 on desktop */}
           <div className="lg:col-span-3 lg:sticky lg:top-16 lg:self-start">
-            <div className="max-w-[260px] mx-auto sm:max-w-xs lg:max-w-md">
+            <div
+              className={`max-w-[260px] mx-auto sm:max-w-xs lg:max-w-md ${!designing ? 'cursor-pointer' : ''}`}
+              onClick={!designing ? () => setDesigning(true) : undefined}
+            >
               <LivePreview
                 productTemplate={effectiveState.product_template}
                 fields={effectiveState.fields}
@@ -190,6 +203,7 @@ export function ProductPageClient({
                 maxContentHeightPct={dpi.max_content_height_pct}
                 maxContentWidthPct={dpi.max_content_width_pct}
                 contentGapMm={dpi.content_gap_mm}
+                disabledFields={designing ? disabledFields : undefined}
               />
             </div>
           </div>
@@ -209,6 +223,7 @@ export function ProductPageClient({
                 swatches={swatches}
                 pricingTiers={pricingTiers}
                 values={values}
+                disabledFields={disabledFields}
                 accentSwatchId={accentSwatchId}
                 quantity={quantity}
                 validationErrors={validationErrors}
@@ -216,6 +231,7 @@ export function ProductPageClient({
                   setValues(v);
                   setValidationErrors([]);
                 }}
+                onToggleField={toggleField}
                 onAccentSelect={handleAccentSelect}
                 onQuantityChange={(q) => {
                   setQuantity(q);
@@ -317,10 +333,12 @@ function DesignPanel({
   swatches,
   pricingTiers,
   values,
+  disabledFields,
   accentSwatchId,
   quantity,
   validationErrors,
   onValuesChange,
+  onToggleField,
   onAccentSelect,
   onQuantityChange,
   onContinue,
@@ -329,10 +347,12 @@ function DesignPanel({
   swatches: GlobalColourSwatch[];
   pricingTiers: PricingTier[];
   values: CustomerFieldValues;
+  disabledFields: Set<string>;
   accentSwatchId: string;
   quantity: number;
   validationErrors: string[];
   onValuesChange: (v: CustomerFieldValues) => void;
+  onToggleField: (fieldKey: string) => void;
   onAccentSelect: (id: string, hex: string) => void;
   onQuantityChange: (q: number) => void;
   onContinue: () => void;
@@ -351,7 +371,9 @@ function DesignPanel({
         <PersonalisationForm
           fields={effectiveState.fields}
           values={values}
+          disabledFields={disabledFields}
           onChange={onValuesChange}
+          onToggleField={onToggleField}
           validationErrors={validationErrors}
         />
       </div>

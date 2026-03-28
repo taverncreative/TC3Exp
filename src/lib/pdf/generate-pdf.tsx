@@ -46,12 +46,14 @@ export async function generatePDFBuffer(
         }}
         style={styles.page}
       >
-        {/* Background asset(s) — offset by bleed */}
+        {/* Background asset(s) — full-bleed assets extend into bleed area */}
         {resolved.front.assets.map((asset) => (
           <AssetElement
             key={asset.slot_key}
             asset={asset}
             bleedMm={bleedMm}
+            cardWidthMm={spec.width_mm}
+            cardHeightMm={spec.height_mm}
           />
         ))}
 
@@ -79,24 +81,46 @@ export async function generatePDFBuffer(
 function AssetElement({
   asset,
   bleedMm,
+  cardWidthMm,
+  cardHeightMm,
 }: {
   asset: ResolvedAsset;
   bleedMm: number;
+  cardWidthMm: number;
+  cardHeightMm: number;
 }) {
   const isImage =
     asset.asset_url.startsWith('http') || asset.asset_url.startsWith('/');
 
   if (!isImage) return null;
 
+  // Full-bleed assets (covering >= 95% of card) extend into the bleed area
+  const isFullBleed =
+    asset.resolved_width_mm >= cardWidthMm * 0.95 &&
+    asset.resolved_height_mm >= cardHeightMm * 0.95;
+
+  const xMm = isFullBleed
+    ? asset.resolved_x_mm          // starts at page origin (0,0) — no bleed offset needed
+    : asset.resolved_x_mm + bleedMm;
+  const yMm = isFullBleed
+    ? asset.resolved_y_mm
+    : asset.resolved_y_mm + bleedMm;
+  const wMm = isFullBleed
+    ? asset.resolved_width_mm + bleedMm * 2
+    : asset.resolved_width_mm;
+  const hMm = isFullBleed
+    ? asset.resolved_height_mm + bleedMm * 2
+    : asset.resolved_height_mm;
+
   return (
     <Image
       src={asset.asset_url}
       style={{
         position: 'absolute',
-        left: (asset.resolved_x_mm + bleedMm) * MM_TO_PT,
-        top: (asset.resolved_y_mm + bleedMm) * MM_TO_PT,
-        width: asset.resolved_width_mm * MM_TO_PT,
-        height: asset.resolved_height_mm * MM_TO_PT,
+        left: xMm * MM_TO_PT,
+        top: yMm * MM_TO_PT,
+        width: wMm * MM_TO_PT,
+        height: hMm * MM_TO_PT,
         opacity: asset.resolved_opacity,
       }}
     />

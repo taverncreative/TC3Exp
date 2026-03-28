@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { createServiceClient } from '@/lib/supabase/server';
 
 // =============================================================================
@@ -8,6 +9,9 @@ import { createServiceClient } from '@/lib/supabase/server';
 
 export interface FieldOverrideUpdate {
   layoutFieldId: string;
+  label: string | null;                    // null = inherited from base template
+  placeholder: string | null;             // null = inherited from base template
+  defaultValue: string | null;            // null = inherited from base template
   yPositionMm: number | null;              // null = reset to inherited
   widthPct: number | null;                 // null = reset to inherited
   typographyPresetId: string | null;       // null = inherited from base field
@@ -20,6 +24,9 @@ export interface FieldOverrideUpdate {
   namesOnOneLine: boolean | null;          // true = render names on single line
   namesLineSpacingMm: number | null;       // null = inherited (paired_names only)
   strokeWeightPx: number | null;           // null = inherited
+  letterSpacingEm: number | null;          // null = inherited from preset
+  textTransform: string | null;            // null = inherited from preset
+  connectorFontSizePt: number | null;     // null = scale with name font
 }
 
 export interface SaveDesignConfigInput {
@@ -85,6 +92,9 @@ export async function saveDesignConfig(
     // 3. Upsert field overrides
     for (const field of input.fieldOverrides) {
       const allNull =
+        field.label === null &&
+        field.placeholder === null &&
+        field.defaultValue === null &&
         field.yPositionMm === null &&
         field.widthPct === null &&
         field.typographyPresetId === null &&
@@ -93,7 +103,13 @@ export async function saveDesignConfig(
         field.maxFontSizePt === null &&
         field.namesLineSpacingMm === null &&
         field.isAccentColored === null &&
-        field.strokeWeightPx === null;
+        field.connectorIsAccentColored === null &&
+        field.isHidden === null &&
+        field.namesOnOneLine === null &&
+        field.strokeWeightPx === null &&
+        field.letterSpacingEm === null &&
+        field.textTransform === null &&
+        field.connectorFontSizePt === null;
 
       if (allNull) {
         // All overrides cleared — delete the override row if it exists
@@ -110,6 +126,9 @@ export async function saveDesignConfig(
             {
               dpi_id: input.dpiId,
               layout_field_id: field.layoutFieldId,
+              label: field.label,
+              placeholder: field.placeholder,
+              default_value: field.defaultValue,
               y_position_mm: field.yPositionMm,
               width_pct: field.widthPct,
               typography_preset_id: field.typographyPresetId,
@@ -122,6 +141,9 @@ export async function saveDesignConfig(
               names_on_one_line: field.namesOnOneLine,
               names_line_spacing_mm: field.namesLineSpacingMm,
               stroke_weight_px: field.strokeWeightPx,
+              letter_spacing_em: field.letterSpacingEm,
+              text_transform: field.textTransform,
+              connector_font_size_pt: field.connectorFontSizePt,
             },
             { onConflict: 'dpi_id,layout_field_id' }
           );
@@ -134,6 +156,10 @@ export async function saveDesignConfig(
         }
       }
     }
+
+    // Revalidate the product page so changes are visible immediately
+    revalidatePath('/products', 'layout');
+    revalidatePath('/invitations', 'layout');
 
     return { success: true };
   } catch (err) {
@@ -181,10 +207,7 @@ export async function toggleDesignPublish(
 
 export interface TemplateFieldUpdate {
   id: string;
-  placeholder: string | null;
-  default_value: string | null;
   sort_order: number;
-  label: string;
   isRequired: boolean;
 }
 
@@ -217,10 +240,7 @@ export async function updateTemplateFields(
     const { error } = await supabase
       .from('layout_template_fields')
       .update({
-        placeholder: field.placeholder,
-        default_value: field.default_value,
         sort_order: field.sort_order,
-        label: field.label,
         is_required: field.isRequired,
       })
       .eq('id', field.id);

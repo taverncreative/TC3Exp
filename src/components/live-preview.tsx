@@ -27,6 +27,9 @@ interface LivePreviewProps {
   maxContentWidthPct?: number;
   contentGapMm?: number;
   showContentBounds?: boolean;
+  isAdminPreview?: boolean;
+  disabledFields?: Set<string>;
+  namesYOffsetMm?: number;
 }
 
 export function LivePreview({
@@ -43,6 +46,9 @@ export function LivePreview({
   maxContentWidthPct,
   contentGapMm,
   showContentBounds,
+  isAdminPreview,
+  disabledFields,
+  namesYOffsetMm,
 }: LivePreviewProps) {
   const [fontsReady, setFontsReady] = useState(false);
   useEffect(() => {
@@ -72,7 +78,7 @@ export function LivePreview({
   const safeWidthPct = maxContentWidthPct ?? 90;
 
   const frontFields = [...fields]
-    .filter((f) => f.side === 'front' && !f.is_hidden)
+    .filter((f) => f.side === 'front' && !f.is_hidden && !disabledFields?.has(f.field_key))
     .sort((a, b) => a.y_position_mm - b.y_position_mm);
 
   const sortedAssets = [...assets]
@@ -103,13 +109,14 @@ export function LivePreview({
         className="relative w-full overflow-hidden rounded-lg shadow-lg bg-white"
         style={{ aspectRatio }}
       >
-        {/* Asset layers */}
+        {/* Asset layers — full-bleed backgrounds extend by bleed_mm on each side */}
         {sortedAssets.map((asset) => (
           <AssetLayer
             key={asset.slot_key}
             asset={asset}
             cardWidth={width_mm}
             cardHeight={height_mm}
+            bleedMm={productTemplate.bleed_mm}
           />
         ))}
 
@@ -136,15 +143,14 @@ export function LivePreview({
           style={{
             opacity: fontsReady ? 1 : 0,
             top: `${contentCenterPct}%`,
-            left: `${(100 - safeWidthPct) / 2}%`,
-            width: `${safeWidthPct}%`,
+            left: '0',
+            width: '100%',
             transform: 'translateY(-50%)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             gap: `${gapCqi}cqi`,
             maxHeight: `${safeHeightPct}%`,
-            overflow: 'hidden',
           }}
         >
           {/* Overline */}
@@ -154,6 +160,7 @@ export function LivePreview({
               field={overlineField}
               value={customerValues[overlineField.field_key]}
               cardWidth={width_mm}
+              maxContentWidthPct={safeWidthPct}
               accentHex={accentFieldKeys.has(overlineField.field_key) ? accentHex : null}
               onFieldClick={onFieldClick}
               showBounds={showBoundsField === overlineField.field_key}
@@ -163,15 +170,18 @@ export function LivePreview({
 
           {/* Names block */}
           {namesField && (
-            <StackPairedNamesField
-              field={namesField}
-              value={customerValues[namesField.field_key] as import('@/lib/types/schema').PairedNamesValue | undefined}
-              cardWidth={width_mm}
-              accentHex={accentFieldKeys.has(namesField.field_key) ? accentHex : null}
-              globalAccentHex={accentHex}
-              onFieldClick={onFieldClick}
-              showBounds={showBoundsField === namesField.field_key}
-            />
+            <div style={{ width: '100%', ...(namesYOffsetMm ? { marginTop: `${(namesYOffsetMm / width_mm) * 100}cqi` } : {}) }}>
+              <StackPairedNamesField
+                field={namesField}
+                value={customerValues[namesField.field_key] as import('@/lib/types/schema').PairedNamesValue | undefined}
+                cardWidth={width_mm}
+                maxContentWidthPct={safeWidthPct}
+                accentHex={accentFieldKeys.has(namesField.field_key) ? accentHex : null}
+                globalAccentHex={accentHex}
+                onFieldClick={onFieldClick}
+                showBounds={showBoundsField === namesField.field_key}
+              />
+            </div>
           )}
 
           {/* Supporting fields */}
@@ -181,6 +191,7 @@ export function LivePreview({
               field={field}
               value={customerValues[field.field_key]}
               cardWidth={width_mm}
+              maxContentWidthPct={safeWidthPct}
               accentHex={accentFieldKeys.has(field.field_key) ? accentHex : null}
               onFieldClick={onFieldClick}
               showBounds={showBoundsField === field.field_key}
@@ -201,15 +212,27 @@ function AssetLayer({
   asset,
   cardWidth,
   cardHeight,
+  bleedMm,
 }: {
   asset: EffectiveAssetPlacement;
   cardWidth: number;
   cardHeight: number;
+  bleedMm: number;
 }) {
-  const left = (asset.x_mm / cardWidth) * 100;
-  const top = (asset.y_mm / cardHeight) * 100;
-  const width = (asset.width_mm / cardWidth) * 100;
-  const height = (asset.height_mm / cardHeight) * 100;
+  // Extend full-bleed backgrounds by bleed amount on each side.
+  // A "full-bleed" asset covers >= 95% of both card dimensions.
+  const isFullBleed =
+    asset.width_mm >= cardWidth * 0.95 && asset.height_mm >= cardHeight * 0.95;
+
+  const xMm = isFullBleed ? asset.x_mm - bleedMm : asset.x_mm;
+  const yMm = isFullBleed ? asset.y_mm - bleedMm : asset.y_mm;
+  const wMm = isFullBleed ? asset.width_mm + bleedMm * 2 : asset.width_mm;
+  const hMm = isFullBleed ? asset.height_mm + bleedMm * 2 : asset.height_mm;
+
+  const left = (xMm / cardWidth) * 100;
+  const top = (yMm / cardHeight) * 100;
+  const width = (wMm / cardWidth) * 100;
+  const height = (hMm / cardHeight) * 100;
 
   const isImage =
     asset.asset_url.startsWith('http') || asset.asset_url.startsWith('/');
@@ -288,17 +311,9 @@ function TextField({
   const color = accentHex ?? typo.color_hex;
   const sw = field.stroke_weight_px;
 
-  // Auto-fit: compute effective font size
-  const fittedPt = autoFitFontSize(
-    displayText,
-    typo.font_size_pt,
-    field.max_font_size_pt, // font size override (single target)
-    null, // unused
-    field.width_pct,
-    cardWidth,
-    typo,
-  );
-  const fontSize = fontSizeCqi(fittedPt, cardWidth);
+  // Body text uses preset size — no auto-shrink (names handle their own sizing)
+  const targetPt = field.max_font_size_pt ?? typo.font_size_pt;
+  const fontSize = fontSizeCqi(targetPt, cardWidth);
 
   // Zone collision check
   const inExclusion = isInExclusionZone(field.y_position_mm, exclusionZones);
@@ -322,10 +337,10 @@ function TextField({
           ...typoStyles(typo, fontSize, color, sw),
           whiteSpace: field.field_type === 'textarea' ? 'pre-line' : 'nowrap',
           overflow: 'hidden',
-          textOverflow: 'ellipsis',
+          overflowWrap: 'break-word',
         }}
       >
-        {displayText}
+        {renderWithOrdinals(displayText)}
       </span>
     </div>
   );
@@ -382,9 +397,9 @@ function PairedNamesField({
   );
   const nameFontSize = fontSizeCqi(fittedNamePt, cardWidth);
 
-  // Scale connector proportionally if names were shrunk
+  // Connector font size: use explicit override if set, otherwise scale proportionally
   const nameScale = fittedNamePt / nameTypo.font_size_pt;
-  const connPt = connTypo.font_size_pt * nameScale;
+  const connPt = field.connector_font_size_pt ?? connTypo.font_size_pt * nameScale;
   const connFontSize = fontSizeCqi(connPt, cardWidth);
 
   const spacingMm = field.names_line_spacing_mm ?? 1.5;
@@ -410,8 +425,7 @@ function PairedNamesField({
           style={{
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            overflow: 'visible',
           }}
         >
           {name1}
@@ -433,8 +447,7 @@ function PairedNamesField({
           style={{
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            overflow: 'visible',
           }}
         >
           {name2}
@@ -452,6 +465,7 @@ function StackPairedNamesField({
   field,
   value,
   cardWidth,
+  maxContentWidthPct,
   accentHex,
   globalAccentHex,
   onFieldClick,
@@ -461,6 +475,7 @@ function StackPairedNamesField({
   globalAccentHex: string;
   value: PairedNamesValue | undefined;
   cardWidth: number;
+  maxContentWidthPct?: number;
   accentHex: string | null;
   onFieldClick?: (fieldKey: string) => void;
   showBounds?: boolean;
@@ -474,7 +489,10 @@ function StackPairedNamesField({
   const name2 = value?.name2 || placeholder2;
   const connector = value?.connector ?? field.names_connector ?? '&';
 
-  const widthPct = field.width_pct;
+  // Effective width: the narrower of the field's own width and the max content width
+  const widthPct = maxContentWidthPct
+    ? Math.min(field.width_pct, maxContentWidthPct)
+    : field.width_pct;
   const nameTypo = field.typography;
   const connTypo = field.connector_typography ?? nameTypo;
   const nameColor = accentHex ?? nameTypo.color_hex;
@@ -487,26 +505,47 @@ function StackPairedNamesField({
     longerName, nameTypo.font_size_pt,
     field.max_font_size_pt, // font size override (single target)
     null, // unused
-    field.width_pct, cardWidth, nameTypo,
+    widthPct, cardWidth, nameTypo,
   );
   const nameFontSize = fontSizeCqi(fittedNamePt, cardWidth);
 
   const targetNamePt = field.max_font_size_pt ?? nameTypo.font_size_pt;
   const nameScale = fittedNamePt / targetNamePt;
-  const connPt = connTypo.font_size_pt * nameScale;
+  const connPt = field.connector_font_size_pt ?? connTypo.font_size_pt * nameScale;
   const connFontSize = fontSizeCqi(connPt, cardWidth);
 
-  const spacingMm = field.names_line_spacing_mm ?? 1.5;
+  const spacingMm = field.names_line_spacing_mm ?? -5;
   const spacingCqi = (spacingMm / cardWidth) * 100;
 
+  // Auto-stack: when names_on_one_line is set, try one line first but
+  // fall back to stacked if text would exceed the safe print area (85% of card width).
+  const hasNames = !!(value?.name1 || value?.name2);
+  const oneLineText = `${name1} ${connector} ${name2}`;
+  const oneLinePt = autoFitFontSize(
+    oneLineText, nameTypo.font_size_pt,
+    field.max_font_size_pt, null,
+    widthPct, cardWidth, nameTypo,
+  );
+
+  let renderOnOneLine = field.names_on_one_line;
+  if (field.names_on_one_line && hasNames) {
+    // Calculate unclamped scale factor: what font size would actually be
+    // needed to fit the one-line text within the effective width?
+    // Only split when the text would need to shrink below 50% of target
+    // (i.e. it genuinely doesn't fit on one line in the safe area).
+    let charFactor = 0.55 + (nameTypo.letter_spacing_em ?? 0);
+    if (nameTypo.text_transform === 'uppercase') charFactor += 0.12;
+    const fieldWidthMm = (widthPct / 100) * cardWidth;
+    const charWidthMm = targetNamePt * PT_TO_MM * charFactor;
+    const estimatedTextMm = oneLineText.length * charWidthMm;
+    const unclampedScale = estimatedTextMm > fieldWidthMm
+      ? fieldWidthMm / estimatedTextMm
+      : 1;
+    renderOnOneLine = unclampedScale >= 0.5;
+  }
+
   // One-line mode: "Name1 & Name2" on a single line
-  if (field.names_on_one_line) {
-    const oneLineText = `${name1} ${connector} ${name2}`;
-    const oneLinePt = autoFitFontSize(
-      oneLineText, nameTypo.font_size_pt,
-      field.max_font_size_pt, null,
-      field.width_pct, cardWidth, nameTypo,
-    );
+  if (renderOnOneLine) {
     const oneLineFontSize = fontSizeCqi(oneLinePt, cardWidth);
 
     return (
@@ -525,14 +564,13 @@ function StackPairedNamesField({
             ...typoStyles(nameTypo, oneLineFontSize, nameColor, sw),
             lineHeight: 1.2,
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            overflow: 'visible',
             textAlign: 'center' as const,
           }}
         >
           {name1}
           {' '}
-          <span style={{ ...typoStyles(connTypo, fontSizeCqi(connTypo.font_size_pt * (oneLinePt / (field.max_font_size_pt ?? nameTypo.font_size_pt)), cardWidth), connColor, sw) }}>
+          <span style={{ ...typoStyles(connTypo, fontSizeCqi(field.connector_font_size_pt ?? connTypo.font_size_pt * (oneLinePt / (field.max_font_size_pt ?? nameTypo.font_size_pt)), cardWidth), connColor, sw) }}>
             {connector}
           </span>
           {' '}
@@ -559,8 +597,7 @@ function StackPairedNamesField({
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
             lineHeight: 1.2,
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            overflow: 'visible',
           }}
         >
           {name1}
@@ -582,8 +619,7 @@ function StackPairedNamesField({
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
             lineHeight: 1.2,
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            overflow: 'visible',
           }}
         >
           {name2}
@@ -601,6 +637,7 @@ function StackTextField({
   field,
   value,
   cardWidth,
+  maxContentWidthPct,
   accentHex,
   onFieldClick,
   showBounds,
@@ -609,6 +646,7 @@ function StackTextField({
   field: EffectiveFieldDefinition;
   value: string | PairedNamesValue | undefined;
   cardWidth: number;
+  maxContentWidthPct?: number;
   accentHex: string | null;
   onFieldClick?: (fieldKey: string) => void;
   showBounds?: boolean;
@@ -617,21 +655,17 @@ function StackTextField({
   const displayText = resolveDisplayText(field, value);
   if (!displayText) return null;
 
-  const widthPct = field.width_pct;
+  const widthPct = maxContentWidthPct
+    ? Math.min(field.width_pct, maxContentWidthPct)
+    : field.width_pct;
   const typo = field.typography;
   const color = accentHex ?? typo.color_hex;
   const sw = field.stroke_weight_px;
 
-  const fittedPt = autoFitFontSize(
-    displayText,
-    typo.font_size_pt,
-    field.max_font_size_pt, // font size override (single target)
-    null, // unused
-    field.width_pct,
-    cardWidth,
-    typo,
-  );
-  const fontSize = fontSizeCqi(fittedPt, cardWidth);
+  // Body text uses the preset size directly — no auto-shrink.
+  // Text wraps or is capped by max_characters instead.
+  const targetPt = field.max_font_size_pt ?? typo.font_size_pt;
+  const fontSize = fontSizeCqi(targetPt, cardWidth);
 
   // All stack fields use lineHeight: 1 so the flex gap is the ONLY
   // source of vertical spacing. For multi-line fields, we add explicit
@@ -658,34 +692,42 @@ function StackTextField({
               ...typoStyles(typo, fontSize, color, sw),
               lineHeight: 1.2,
               whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
+          overflow: 'hidden',
             }}
           >
-            {line}
+            {renderWithOrdinals(line)}
           </span>
         ))}
       </div>
     );
   }
 
+  // RSVP header gets extra space above and tighter space below
+  const extraMargin: React.CSSProperties = {};
+  if (field.field_key === 'rsvp_header') {
+    const extraTopCqi = (3 / cardWidth) * 100; // 3mm extra above
+    extraMargin.marginTop = `${extraTopCqi}cqi`;
+    const reduceCqi = (3 / cardWidth) * 100; // 3mm less below
+    extraMargin.marginBottom = `-${reduceCqi}cqi`;
+  }
+
   return (
     <div
       className={clickableClass}
       onClick={onFieldClick ? () => onFieldClick(field.field_key) : undefined}
-      style={{ width: `${widthPct}%`, margin: '0 auto', ...boundsStyle }}
+      style={{ width: `${widthPct}%`, margin: '0 auto', ...extraMargin, ...boundsStyle }}
     >
       <span
         className="block w-full"
         style={{
           ...typoStyles(typo, fontSize, color, sw),
           lineHeight: 1.2,
-          whiteSpace: 'nowrap',
+          whiteSpace: field.field_type === 'textarea' ? 'normal' : 'nowrap',
           overflow: 'hidden',
-          textOverflow: 'ellipsis',
+          overflowWrap: 'break-word',
         }}
       >
-        {displayText}
+        {renderWithOrdinals(displayText)}
       </span>
     </div>
   );
@@ -781,6 +823,23 @@ function ordinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+/** Renders text with ordinal suffixes (st, nd, rd, th) as superscript */
+function renderWithOrdinals(text: string): React.ReactNode {
+  const parts = text.split(/(\d+(?:st|nd|rd|th))/gi);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => {
+    const match = part.match(/^(\d+)(st|nd|rd|th)$/i);
+    if (match) {
+      return (
+        <span key={i}>
+          {match[1]}<span style={{ fontSize: '0.7em', position: 'relative', top: '-0.4em' }}>{match[2]}</span>
+        </span>
+      );
+    }
+    return part;
+  });
 }
 
 function formatDate(isoDate: string, format: string | null): string {

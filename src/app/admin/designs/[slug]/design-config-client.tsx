@@ -29,10 +29,14 @@ interface FieldEditState {
   layoutFieldId: string;
   fieldKey: string;
   fieldType: string;
-  label: string;
-  // Template-level (editable directly)
-  placeholder: string | null;
-  defaultValue: string | null;
+  // Label/placeholder/default — per-design overrides (null = inherited from base)
+  baseLabel: string;
+  basePlaceholder: string | null;
+  baseDefaultValue: string | null;
+  label: string | null;          // null = inherit base
+  placeholder: string | null;   // null = inherit base
+  defaultValue: string | null;  // null = inherit base
+  // Template-level (shared across designs)
   sortOrder: number;
   section: string;
   isRequired: boolean;
@@ -57,7 +61,14 @@ interface FieldEditState {
   strokeWeightPx: number | null;     // null = inherited
   baseStrokeWeightPx: number;
   isHidden: boolean;                 // per-design visibility
+  baseIsHidden: boolean;             // base template default
   namesOnOneLine: boolean;           // render names on single line
+  letterSpacingEm: number | null;    // null = inherited from preset
+  baseLetterSpacingEm: number;       // from typography preset
+  textTransform: string | null;      // null = inherited from preset
+  baseTextTransform: string;         // from typography preset
+  connectorFontSizePt: number | null; // null = scale with name font
+  baseConnectorFontSizePt: number | null; // from connector preset
 }
 
 interface DesignConfigClientProps {
@@ -95,7 +106,7 @@ const FALLBACK_PREVIEW_VALUES: CustomerFieldValues = {
 function buildPreviewValues(fieldEdits: FieldEditState[]): CustomerFieldValues {
   const values: CustomerFieldValues = { ...FALLBACK_PREVIEW_VALUES };
   for (const field of fieldEdits) {
-    const defaultText = field.defaultValue ?? field.placeholder;
+    const defaultText = field.defaultValue ?? field.baseDefaultValue ?? field.placeholder ?? field.basePlaceholder;
     if (!defaultText) continue;
 
     if (field.fieldType === 'paired_names') {
@@ -147,6 +158,7 @@ export function DesignConfigClient({
   const [activeFieldKey, setActiveFieldKey] = useState<string | null>(null);
   const [maxContentWidthPct, setMaxContentWidthPct] = useState(dpi.max_content_width_pct ?? 90);
   const [contentGapMm, setContentGapMm] = useState(dpi.content_gap_mm ?? 5);
+  const [namesVerticalOffsetMm, setNamesVerticalOffsetMm] = useState(0);
 
   // Per-field override state
   const [fieldEdits, setFieldEdits] = useState<FieldEditState[]>(() =>
@@ -159,9 +171,12 @@ export function DesignConfigClient({
           layoutFieldId: field.id,
           fieldKey: field.field_key,
           fieldType: field.field_type,
-          label: field.label,
-          placeholder: field.placeholder,
-          defaultValue: field.default_value,
+          baseLabel: field.label,
+          basePlaceholder: field.placeholder,
+          baseDefaultValue: field.default_value,
+          label: ov?.label ?? null,
+          placeholder: ov?.placeholder ?? null,
+          defaultValue: ov?.default_value ?? null,
           sortOrder: field.sort_order,
           section: field.section,
           isRequired: field.is_required,
@@ -183,8 +198,17 @@ export function DesignConfigClient({
           connectorIsAccentColored: ov?.connector_is_accent_colored ?? null,
           strokeWeightPx: ov?.stroke_weight_px ?? null,
           baseStrokeWeightPx: field.stroke_weight_px ?? 0,
-          isHidden: ov?.is_hidden ?? false,
+          isHidden: ov?.is_hidden ?? field.is_hidden ?? false,
+          baseIsHidden: field.is_hidden ?? false,
           namesOnOneLine: ov?.names_on_one_line ?? field.names_on_one_line ?? false,
+          letterSpacingEm: ov?.letter_spacing_em ?? null,
+          baseLetterSpacingEm: typographyPresets.find((p) => p.id === field.typography_preset_id)?.letter_spacing_em ?? 0,
+          textTransform: ov?.text_transform ?? null,
+          baseTextTransform: typographyPresets.find((p) => p.id === field.typography_preset_id)?.text_transform ?? 'none',
+          connectorFontSizePt: ov?.connector_font_size_pt ?? null,
+          baseConnectorFontSizePt: field.connector_preset_id
+            ? typographyPresets.find((p) => p.id === field.connector_preset_id)?.font_size_pt ?? null
+            : null,
         };
       })
   );
@@ -199,16 +223,20 @@ export function DesignConfigClient({
   // Build working overrides from current edit state
   const workingOverrides: DPIFieldOverride[] = fieldEdits
     .filter((f) =>
+      f.label !== null || f.placeholder !== null || f.defaultValue !== null ||
       f.yMm !== null || f.widthPct !== null ||
       f.typoPresetId !== null || f.connectorPresetId !== null ||
       f.fontSizePt !== null || f.namesSpacingMm !== null ||
       f.isAccentColored !== null || f.strokeWeightPx !== null ||
-      f.isHidden || f.namesOnOneLine
+      f.isHidden !== f.baseIsHidden || f.namesOnOneLine ||
+      f.letterSpacingEm !== null || f.textTransform !== null ||
+      f.connectorFontSizePt !== null
     )
     .map((f) => ({
       id: '',
       dpi_id: dpi.id,
       layout_field_id: f.layoutFieldId,
+      label: f.label,
       y_position_mm: f.yMm,
       width_pct: f.widthPct,
       x_center_mm: null,
@@ -217,17 +245,20 @@ export function DesignConfigClient({
       max_lines: null,
       is_accent_colored: f.isAccentColored,
       connector_is_accent_colored: f.connectorIsAccentColored,
-      is_hidden: f.isHidden ? true : null,
+      is_hidden: f.isHidden !== f.baseIsHidden ? f.isHidden : null,
       names_on_one_line: f.namesOnOneLine || null,
       min_font_size_pt: null,
       max_font_size_pt: f.fontSizePt,
-      placeholder: null,
-      default_value: null,
+      placeholder: f.placeholder,
+      default_value: f.defaultValue,
       names_connector: null,
       connector_preset_id: f.connectorPresetId,
       names_line_spacing_mm: f.namesSpacingMm,
       stroke_weight_px: f.strokeWeightPx,
       display_format: null,
+      letter_spacing_em: f.letterSpacingEm,
+      text_transform: f.textTransform,
+      connector_font_size_pt: f.connectorFontSizePt,
       created_at: '',
       updated_at: '',
     }));
@@ -285,6 +316,8 @@ export function DesignConfigClient({
               typoPresetId: null, connectorPresetId: null,
               fontSizePt: null, isAccentColored: null,
               namesSpacingMm: null, strokeWeightPx: null,
+              letterSpacingEm: null, textTransform: null,
+              connectorFontSizePt: null,
             }
           : f
       )
@@ -310,6 +343,9 @@ export function DesignConfigClient({
       // Save DPI-level overrides
       const overrideUpdates: FieldOverrideUpdate[] = fieldEdits.map((f) => ({
         layoutFieldId: f.layoutFieldId,
+        label: f.label,
+        placeholder: f.placeholder,
+        defaultValue: f.defaultValue,
         yPositionMm: f.yMm,
         widthPct: f.widthPct,
         typographyPresetId: f.typoPresetId,
@@ -318,10 +354,13 @@ export function DesignConfigClient({
         maxFontSizePt: f.fontSizePt,
         isAccentColored: f.isAccentColored,
         connectorIsAccentColored: f.connectorIsAccentColored,
-        isHidden: f.isHidden || null,
+        isHidden: f.isHidden !== f.baseIsHidden ? f.isHidden : null,
         namesOnOneLine: f.namesOnOneLine || null,
         namesLineSpacingMm: f.namesSpacingMm,
         strokeWeightPx: f.strokeWeightPx,
+        letterSpacingEm: f.letterSpacingEm,
+        textTransform: f.textTransform,
+        connectorFontSizePt: f.connectorFontSizePt,
       }));
 
       const result = await saveDesignConfig({
@@ -340,13 +379,10 @@ export function DesignConfigClient({
         return;
       }
 
-      // Save template-level field changes (label, placeholder, default_value, sort_order)
+      // Save template-level field changes (sort_order, is_required only — label/placeholder/default are per-design overrides now)
       const templateUpdates = fieldEdits.map((f) => ({
         id: f.layoutFieldId,
-        placeholder: f.placeholder,
-        default_value: f.defaultValue,
         sort_order: f.sortOrder,
-        label: f.label,
         isRequired: f.isRequired,
       }));
 
@@ -414,6 +450,7 @@ export function DesignConfigClient({
                 maxContentWidthPct={maxContentWidthPct}
                 contentGapMm={contentGapMm}
                 showContentBounds={showContentBounds}
+                namesYOffsetMm={namesVerticalOffsetMm}
                 onDragY={(deltaMm) => {
                   // Move overline and names together in one state update
                   setFieldEdits((prev) =>
@@ -542,6 +579,8 @@ export function DesignConfigClient({
                   onUpdate={(patch) => updateField(field.layoutFieldId, patch)}
                   onReset={() => resetField(field.layoutFieldId)}
                   onRemove={() => handleRemoveField(field.layoutFieldId)}
+                  namesVerticalOffsetMm={field.fieldType === 'paired_names' ? namesVerticalOffsetMm : undefined}
+                  onNamesVerticalOffsetChange={field.fieldType === 'paired_names' ? setNamesVerticalOffsetMm : undefined}
                 />
               ))}
             </section>
@@ -629,6 +668,8 @@ function FieldConfigRow({
   onUpdate,
   onReset,
   onRemove,
+  namesVerticalOffsetMm,
+  onNamesVerticalOffsetChange,
 }: {
   field: FieldEditState;
   presetMap: Map<string, TypographyPreset>;
@@ -639,15 +680,20 @@ function FieldConfigRow({
   onToggle?: () => void;
   onUpdate: (patch: Partial<FieldEditState>) => void;
   onReset: () => void;
+  namesVerticalOffsetMm?: number;
+  onNamesVerticalOffsetChange?: (v: number) => void;
   onRemove?: () => void;
 }) {
   const hasAnyOverride =
+    field.label !== null || field.placeholder !== null || field.defaultValue !== null ||
     field.yMm !== null || field.widthPct !== null ||
     field.typoPresetId !== null || field.connectorPresetId !== null ||
     field.fontSizePt !== null || field.isAccentColored !== null ||
     field.connectorIsAccentColored !== null ||
     field.namesSpacingMm !== null || field.strokeWeightPx !== null ||
-    field.isHidden;
+    field.isHidden !== field.baseIsHidden ||
+    field.letterSpacingEm !== null || field.textTransform !== null ||
+    field.connectorFontSizePt !== null;
 
   const isPairedNames = field.fieldType === 'paired_names';
   const effectivePresetName = presetMap.get(field.typoPresetId ?? field.baseTypoPresetId)?.name ?? 'Unknown';
@@ -674,7 +720,7 @@ function FieldConfigRow({
         onClick={onToggle}
       >
         <div className="flex-1 min-w-0">
-          <span className={`text-sm font-medium ${field.isHidden ? 'text-neutral-400 line-through' : 'text-neutral-700'}`}>{field.label}</span>
+          <span className={`text-sm font-medium ${field.isHidden ? 'text-neutral-400 line-through' : 'text-neutral-700'}`}>{field.label ?? field.baseLabel}</span>
           <span className="text-[10px] text-neutral-300 font-mono ml-2">{field.fieldKey}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -715,32 +761,40 @@ function FieldConfigRow({
             )}
           </div>
 
-          {/* Label */}
+          {/* Label (per-design override) */}
           <label>
-            <span className="block text-[10px] text-neutral-400 mb-0.5">Label</span>
+            <span className="block text-[10px] text-neutral-400 mb-0.5">Label {field.label !== null && <span className="text-blue-500">(overridden)</span>}</span>
             <input
               type="text" className={numInputCls}
-              value={field.label}
-              onChange={(e) => onUpdate({ label: e.target.value })}
+              value={field.label ?? field.baseLabel}
+              onChange={(e) => {
+                const v = e.target.value;
+                onUpdate({ label: v === field.baseLabel ? null : v });
+              }}
             />
           </label>
 
-          {/* Default text — paired_names gets two fields + connector */}
+          {/* Default text — per-design override */}
           {isPairedNames ? (
             <PairedNamesDefaultInput
-              value={field.defaultValue ?? field.placeholder ?? ''}
-              onChange={(v) => onUpdate({ defaultValue: v, placeholder: v })}
+              value={field.defaultValue ?? field.baseDefaultValue ?? field.placeholder ?? field.basePlaceholder ?? ''}
+              onChange={(v) => {
+                const base = field.baseDefaultValue ?? field.basePlaceholder;
+                onUpdate({ defaultValue: v === base ? null : v, placeholder: v === base ? null : v });
+              }}
             />
           ) : (
             <label>
-              <span className="block text-[10px] text-neutral-400 mb-0.5">Default text</span>
+              <span className="block text-[10px] text-neutral-400 mb-0.5">Default text {field.defaultValue !== null && <span className="text-blue-500">(overridden)</span>}</span>
               <input
                 type="text" className={numInputCls}
-                value={field.defaultValue ?? field.placeholder ?? ''}
+                value={field.defaultValue ?? field.baseDefaultValue ?? field.placeholder ?? field.basePlaceholder ?? ''}
                 placeholder="Preview text when empty..."
                 onChange={(e) => {
                   const v = e.target.value || null;
-                  onUpdate({ defaultValue: v, placeholder: v });
+                  const base = field.baseDefaultValue ?? field.basePlaceholder;
+                  const isBase = v === base;
+                  onUpdate({ defaultValue: isBase ? null : v, placeholder: isBase ? null : v });
                 }}
               />
             </label>
@@ -868,15 +922,65 @@ function FieldConfigRow({
               />
               <span className="block text-[10px] text-neutral-300 -mt-1">Auto-shrinks up to 20% for long text</span>
 
-              {/* Names line spacing (paired_names only) */}
-              {isPairedNames && (
-                <SliderControl
-                  label="Names line spacing (mm)"
-                  value={field.namesSpacingMm ?? field.baseNamesSpacingMm ?? 0.5}
-                  min={-10} max={10} step={0.1}
-                  baseLabel={field.namesSpacingMm === null && field.baseNamesSpacingMm !== null ? `base: ${field.baseNamesSpacingMm}` : undefined}
-                  onChange={(v) => onUpdate({ namesSpacingMm: v })}
+              {/* Letter spacing */}
+              <SliderControl
+                label="Letter spacing (em)"
+                value={field.letterSpacingEm ?? field.baseLetterSpacingEm}
+                min={-0.1} max={0.5} step={0.01}
+                baseLabel={field.letterSpacingEm === null ? `base: ${field.baseLetterSpacingEm}` : undefined}
+                onChange={(v) => onUpdate({ letterSpacingEm: v === field.baseLetterSpacingEm ? null : v })}
+              />
+
+              {/* All Caps */}
+              <label className="flex items-center gap-2 text-xs text-neutral-600">
+                <input
+                  type="checkbox"
+                  className="rounded"
+                  checked={(field.textTransform ?? field.baseTextTransform) === 'uppercase'}
+                  onChange={(e) => {
+                    const newVal = e.target.checked ? 'uppercase' : 'none';
+                    onUpdate({ textTransform: newVal === field.baseTextTransform ? null : newVal });
+                  }}
                 />
+                All caps
+              </label>
+
+              {/* Names line spacing + connector font size (paired_names only) */}
+              {isPairedNames && (
+                <>
+                  <SliderControl
+                    label="Names line spacing (mm)"
+                    value={field.namesSpacingMm ?? field.baseNamesSpacingMm ?? 0.5}
+                    min={-10} max={10} step={0.1}
+                    baseLabel={field.namesSpacingMm === null && field.baseNamesSpacingMm !== null ? `base: ${field.baseNamesSpacingMm}` : undefined}
+                    onChange={(v) => onUpdate({ namesSpacingMm: v })}
+                  />
+                  <SliderControl
+                    label="Connector (&) font size (pt)"
+                    value={field.connectorFontSizePt ?? field.baseConnectorFontSizePt ?? (field.fontSizePt ?? field.baseFontSizePt ?? 12)}
+                    min={4} max={80} step={0.5}
+                    baseLabel={field.connectorFontSizePt === null ? 'auto (scales with names)' : undefined}
+                    onChange={(v) => onUpdate({ connectorFontSizePt: v })}
+                  />
+                  {field.connectorFontSizePt !== null && (
+                    <button
+                      type="button"
+                      className="text-[10px] text-blue-500 hover:text-blue-700 -mt-2"
+                      onClick={() => onUpdate({ connectorFontSizePt: null })}
+                    >
+                      Reset to auto
+                    </button>
+                  )}
+                  {onNamesVerticalOffsetChange && (
+                    <SliderControl
+                      label="Names vertical offset (mm)"
+                      value={namesVerticalOffsetMm ?? 0}
+                      min={-20} max={20} step={0.5}
+                      baseLabel="0 = default position"
+                      onChange={onNamesVerticalOffsetChange}
+                    />
+                  )}
+                </>
               )}
             </div>
           )}
@@ -901,6 +1005,7 @@ function DraggablePreview({
   contentGapMm,
   showContentBounds,
   previewValues,
+  namesYOffsetMm,
 }: {
   effectiveState: ReturnType<typeof buildEffectiveTemplateState>;
   accentHex: string;
@@ -912,6 +1017,7 @@ function DraggablePreview({
   contentGapMm?: number;
   showContentBounds?: boolean;
   previewValues?: CustomerFieldValues;
+  namesYOffsetMm?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<number | null>(null);
@@ -964,6 +1070,8 @@ function DraggablePreview({
           maxContentWidthPct={maxContentWidthPct}
           contentGapMm={contentGapMm}
           showContentBounds={showContentBounds}
+          isAdminPreview
+          namesYOffsetMm={namesYOffsetMm}
         />
       </div>
       {/* Vertical scroll track */}

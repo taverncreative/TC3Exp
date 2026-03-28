@@ -2,6 +2,9 @@ import { notFound } from 'next/navigation';
 import { ProductPageClient } from './product-page-client';
 import { loadProductPageData } from '@/lib/data/load-product-page';
 
+/** Always fetch fresh data — admin changes must reflect immediately. */
+export const dynamic = 'force-dynamic';
+
 export default async function ProductPage({
   params,
 }: {

@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import { loadGalleryDesigns } from '@/lib/data/load-gallery';
 
+/** Always fetch fresh data — admin changes must reflect immediately. */
+export const dynamic = 'force-dynamic';
+
 export default async function InvitationsPage() {
   const designs = await loadGalleryDesigns();
 
