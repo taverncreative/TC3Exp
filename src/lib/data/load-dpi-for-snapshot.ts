@@ -24,6 +24,7 @@ import type {
 
 export interface DPISnapshotData {
   dpiId: string;
+  productTypeSlug: string;
   layoutTemplateVersion: number;
   productTemplate: ProductTemplate;
   typographyPresets: TypographyPreset[];
@@ -42,10 +43,10 @@ export async function loadDPIForSnapshot(
 ): Promise<DPISnapshotData | null> {
   const supabase = createServiceClient();
 
-  // Load the DPI row
+  // Load the DPI row with product type slug
   const { data: dpi, error: dpiErr } = await supabase
     .from('design_product_instances')
-    .select('id, product_template_id, layout_template_id, layout_template_version, default_accent_swatch_id')
+    .select('id, product_type_id, product_template_id, layout_template_id, layout_template_version, default_accent_swatch_id')
     .eq('id', dpiId)
     .single();
 
@@ -53,10 +54,11 @@ export async function loadDPIForSnapshot(
 
   // Parallel queries
   const [
-    ptResult, fieldsResult, zonesResult, accentResult, slotsResult,
+    ptResult, productTypeResult, fieldsResult, zonesResult, accentResult, slotsResult,
     foResult, zoResult, paResult,
   ] = await Promise.all([
     supabase.from('product_templates').select('*').eq('id', dpi.product_template_id).single(),
+    supabase.from('product_types').select('slug').eq('id', dpi.product_type_id).single(),
     supabase.from('layout_template_fields').select('*').eq('layout_template_id', dpi.layout_template_id).order('sort_order'),
     supabase.from('layout_template_zones').select('*').eq('layout_template_id', dpi.layout_template_id),
     supabase.from('layout_template_accent_rules').select('*').eq('layout_template_id', dpi.layout_template_id),
@@ -70,8 +72,9 @@ export async function loadDPIForSnapshot(
 
   const baseFields = (fieldsResult.data ?? []).map(coerceField);
   const fieldOverrides = (foResult.data ?? []).map(coerceFieldOverride);
+  const productTypeSlug = productTypeResult.data?.slug ?? 'unknown';
 
-  // Collect preset IDs
+  // Collect preset IDs referenced by DB fields
   const presetIds = new Set<string>();
   for (const f of baseFields) {
     presetIds.add(f.typography_preset_id);
@@ -82,10 +85,12 @@ export async function loadDPIForSnapshot(
     if (o.connector_preset_id) presetIds.add(o.connector_preset_id);
   }
 
-  const { data: rawPresets } = await supabase
-    .from('typography_presets')
-    .select('*')
-    .in('id', Array.from(presetIds));
+  // Concertina has code-computed sections (timeline, RSVP) that reference
+  // presets not linked to any DB field. Load ALL presets for the layout
+  // template so the resolver can find them.
+  const { data: rawPresets } = productTypeSlug === 'concertina-invitation'
+    ? await supabase.from('typography_presets').select('*')
+    : await supabase.from('typography_presets').select('*').in('id', Array.from(presetIds));
 
   // Load default accent swatch if set
   let defaultAccentSwatch: GlobalColourSwatch | null = null;
@@ -100,6 +105,7 @@ export async function loadDPIForSnapshot(
 
   return {
     dpiId: dpi.id,
+    productTypeSlug,
     layoutTemplateVersion: Number(dpi.layout_template_version),
     productTemplate: coerceProductTemplate(ptResult.data),
     typographyPresets: (rawPresets ?? []).map(coercePreset),

@@ -7,13 +7,6 @@ export default async function AdminOrdersPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-5xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/" className="text-sm font-medium text-brand-900/70">TC3</Link>
-          <span className="text-sm font-medium text-brand-900/50">Orders</span>
-        </div>
-      </header>
-
       <main className="max-w-5xl mx-auto px-4 py-6">
         <h1 className="text-xl font-medium tracking-tight mb-6">Orders</h1>
 

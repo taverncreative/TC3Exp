@@ -8,16 +8,6 @@ export default function CartPage() {
 
   return (
     <div className="min-h-screen">
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-2xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/invitations" className="text-sm font-medium text-brand-900/70">
-            TC3
-          </Link>
-          <span className="text-sm text-brand-900/50">Cart</span>
-        </div>
-      </header>
-
       <main className="max-w-2xl mx-auto px-4 py-6">
         <h1 className="text-xl font-medium tracking-tight mb-6">Your Cart</h1>
 
@@ -58,6 +48,11 @@ export default function CartPage() {
                     <p className="text-xs text-brand-900/50 mt-0.5">
                       Qty: {item.quantity} at {formatPence(item.unitPricePence)} each
                     </p>
+                    {item.reverseEnabled && (
+                      <span className="inline-block text-xs text-brand-900/50 bg-brand-100 px-2 py-0.5 rounded mt-1">
+                        Includes reverse side
+                      </span>
+                    )}
                     <p className="text-sm font-medium mt-1">
                       {formatPence(item.unitPricePence * item.quantity)}
                     </p>

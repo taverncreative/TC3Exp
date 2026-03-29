@@ -10,7 +10,15 @@
  * Pure function — no DOM, no side effects, no database access.
  */
 
-import { autoFitFontSize } from './auto-fit';
+import { autoFitFontSize, PT_TO_MM } from './auto-fit';
+import {
+  parseRepeaterItems,
+  parseQrState,
+  generateQrDataUrl,
+  DEFAULT_REVERSE_CONFIG,
+  clampOffset,
+  type ReverseContentConfig,
+} from './reverse-config';
 import type {
   EffectiveTemplateState,
   EffectiveFieldDefinition,
@@ -31,11 +39,11 @@ import type {
  * @param accentHex - The customer's selected accent colour (resolved hex)
  * @returns ResolvedLayout with front (and optionally back) sides
  */
-export function resolveLayout(
+export async function resolveLayout(
   effectiveState: EffectiveTemplateState,
   customerValues: CustomerFieldValues,
   accentHex: string | null,
-): ResolvedLayout {
+): Promise<ResolvedLayout> {
   const cardWidthMm = effectiveState.product_template.width_mm;
 
   // Build accent field lookup
@@ -61,6 +69,21 @@ export function resolveLayout(
     assets: frontAssets,
   };
 
+  // Resolve back side when reverse content (repeater items or valid QR) exists
+  const reverseItems = parseRepeaterItems(customerValues);
+  const qrState = parseQrState(customerValues);
+  if (reverseItems.length > 0 || (qrState.enabled && !!qrState.url)) {
+    const back = await resolveReverseSide(
+      customerValues,
+      effectiveState,
+      accentHex,
+      frontAssets,
+    );
+    if (back.fields.length > 0 || back.assets.length > 0) {
+      return { front, back };
+    }
+  }
+
   return { front };
 }
 
@@ -68,7 +91,7 @@ export function resolveLayout(
 // FIELD RESOLUTION
 // =============================================================================
 
-function resolveField(
+export function resolveField(
   field: EffectiveFieldDefinition,
   customerValues: CustomerFieldValues,
   cardWidthMm: number,
@@ -80,7 +103,9 @@ function resolveField(
     : field.typography.color_hex;
 
   const fieldWidthMm = (field.width_pct / 100) * cardWidthMm;
-  const fieldXMm = (cardWidthMm - fieldWidthMm) / 2; // centred
+  const fieldXMm = field.x_center_mm != null
+    ? field.x_center_mm - fieldWidthMm / 2
+    : (cardWidthMm - fieldWidthMm) / 2;
 
   if (field.field_type === 'paired_names') {
     return resolvePairedNames(field, customerValues, cardWidthMm, color, fieldXMm, fieldWidthMm);
@@ -187,7 +212,7 @@ function resolvePairedNames(
 // ASSET RESOLUTION
 // =============================================================================
 
-function resolveAsset(
+export function resolveAsset(
   asset: { slot_key: string; asset_url: string; x_mm: number; y_mm: number; width_mm: number; height_mm: number; opacity: number; z_index: number; is_accent_tintable: boolean },
   accentHex: string | null,
   accentRules: EffectiveAccentRule[],
@@ -210,6 +235,153 @@ function resolveAsset(
     resolved_z_index: asset.z_index,
     accent_tint_hex: tintHex,
   };
+}
+
+// =============================================================================
+// REVERSE SIDE RESOLUTION
+// =============================================================================
+
+async function resolveReverseSide(
+  customerValues: CustomerFieldValues,
+  effectiveState: EffectiveTemplateState,
+  accentHex: string | null,
+  frontAssets: ResolvedAsset[],
+  config: ReverseContentConfig = DEFAULT_REVERSE_CONFIG,
+): Promise<ResolvedSide> {
+  const spec = effectiveState.product_template;
+  const cardWidthMm = spec.width_mm;
+  const cardHeightMm = spec.height_mm;
+
+  // Parse reverse content — repeater items and QR state
+  const items = parseRepeaterItems(customerValues);
+  const qr = parseQrState(customerValues);
+  // QR only counts as content when enabled AND has a URL to encode
+  const hasQr = qr.enabled && !!qr.url;
+
+  // Return early only when no items AND no valid QR
+  if (items.length === 0 && !hasQr) {
+    return { fields: [], assets: [] };
+  }
+
+  // Background toggle: default ON
+  const bgRaw = customerValues['reverse_background_enabled'];
+  const backgroundEnabled = bgRaw !== 'false';
+  const assets: ResolvedAsset[] = backgroundEnabled ? [...frontAssets] : [];
+
+  // When QR has content, shrink effective safe zone bottom for repeater
+  const qrHeightMm = hasQr ? (config.qrConfig.sizeMm + config.qrConfig.gapAboveMm) : 0;
+  const effectiveBottomPct = config.safeZoneBottomPct - (qrHeightMm / cardHeightMm) * 100;
+
+  // Build resolved fields from repeater items (if any)
+  const fields: ResolvedField[] = [];
+
+  if (items.length > 0) {
+    // Read vertical offset
+    const offsetRaw = customerValues['reverse_vertical_offset_mm'];
+    const userOffsetMm = typeof offsetRaw === 'string' ? parseFloat(offsetRaw) || 0 : 0;
+
+    // Compute block dimensions
+    const blockWidthMm = (config.blockWidthPct / 100) * cardWidthMm;
+    const blockXMm = (cardWidthMm - blockWidthMm) / 2;
+
+    // Estimate block height to position it
+    const headerHeightMm = config.headerTypography.fontSizePt * PT_TO_MM * config.headerTypography.lineHeightRatio;
+    const bodyHeightMm = config.bodyTypography.fontSizePt * PT_TO_MM * config.bodyTypography.lineHeightRatio;
+    const itemHeightMm = headerHeightMm + config.headerBodyGapMm + bodyHeightMm;
+    const totalBlockHeightMm = items.length * itemHeightMm + (items.length - 1) * config.itemGapMm;
+
+    // Centre in effective safe zone + user offset, clamped
+    const safeTopMm = (config.safeZoneTopPct / 100) * cardHeightMm;
+    const effectiveBottomMm = (effectiveBottomPct / 100) * cardHeightMm;
+    const safeCentreMm = (safeTopMm + effectiveBottomMm) / 2;
+    const blockHeightPct = (totalBlockHeightMm / cardHeightMm) * 100;
+
+    // Clamp using effective bottom (accounts for QR space)
+    const effectiveConfig = { ...config, safeZoneBottomPct: effectiveBottomPct };
+    const clampedOffset = clampOffset(userOffsetMm, blockHeightPct, cardHeightMm, effectiveConfig);
+
+    const blockCentreMm = safeCentreMm + clampedOffset;
+    const blockTopMm = blockCentreMm - totalBlockHeightMm / 2;
+
+    let yMm = blockTopMm;
+
+    const headerColor = config.headerTypography.useAccentColour && accentHex
+      ? accentHex
+      : config.bodyTypography.colorHex;
+
+    items.forEach((item, idx) => {
+      // Header field
+      fields.push({
+        field_key: `reverse_header_${idx}`,
+        field_type: 'text',
+        raw_value: item.header,
+        rendered_text: item.header,
+        resolved_font_family: config.headerTypography.fontFamily,
+        resolved_font_size_pt: config.headerTypography.fontSizePt,
+        resolved_font_weight: config.headerTypography.fontWeight,
+        resolved_font_style: config.headerTypography.fontStyle,
+        resolved_letter_spacing_em: config.headerTypography.letterSpacingEm,
+        resolved_line_height_ratio: config.headerTypography.lineHeightRatio,
+        resolved_text_transform: config.headerTypography.textTransform,
+        resolved_text_align: config.headerTypography.textAlign,
+        resolved_color_hex: headerColor,
+        resolved_x_mm: blockXMm,
+        resolved_y_mm: yMm,
+        resolved_width_mm: blockWidthMm,
+        resolved_lines: [item.header],
+        auto_fit_applied: false,
+        auto_fit_scale: 1,
+      });
+      yMm += headerHeightMm + config.headerBodyGapMm;
+
+      // Body field
+      fields.push({
+        field_key: `reverse_body_${idx}`,
+        field_type: 'text',
+        raw_value: item.body,
+        rendered_text: item.body,
+        resolved_font_family: config.bodyTypography.fontFamily,
+        resolved_font_size_pt: config.bodyTypography.fontSizePt,
+        resolved_font_weight: config.bodyTypography.fontWeight,
+        resolved_font_style: config.bodyTypography.fontStyle,
+        resolved_letter_spacing_em: config.bodyTypography.letterSpacingEm,
+        resolved_line_height_ratio: config.bodyTypography.lineHeightRatio,
+        resolved_text_transform: config.bodyTypography.textTransform,
+        resolved_text_align: config.bodyTypography.textAlign,
+        resolved_color_hex: config.bodyTypography.colorHex,
+        resolved_x_mm: blockXMm,
+        resolved_y_mm: yMm,
+        resolved_width_mm: blockWidthMm,
+        resolved_lines: item.body.split('\n'),
+        auto_fit_applied: false,
+        auto_fit_scale: 1,
+      });
+      yMm += bodyHeightMm + config.itemGapMm;
+    });
+  }
+
+  // Generate QR asset if enabled and URL is valid
+  if (qr.enabled && qr.url) {
+    try {
+      const qrDataUrl = await generateQrDataUrl(qr.url);
+      const qrSizeMm = config.qrConfig.sizeMm;
+      assets.push({
+        slot_key: 'reverse_qr',
+        asset_url: qrDataUrl,
+        resolved_x_mm: (cardWidthMm - qrSizeMm) / 2,
+        resolved_y_mm: (config.safeZoneBottomPct / 100) * cardHeightMm - qrSizeMm,
+        resolved_width_mm: qrSizeMm,
+        resolved_height_mm: qrSizeMm,
+        resolved_opacity: 1,
+        resolved_z_index: 100,
+        accent_tint_hex: null,
+      });
+    } catch {
+      // QR generation failed — skip silently, content still renders
+    }
+  }
+
+  return { fields, assets };
 }
 
 // =============================================================================
@@ -251,6 +423,18 @@ function formatDate(iso: string, format: string | null): string {
     const year = d.getFullYear();
     if (format === 'dddd D MMMM YYYY') return `${dayOfWeek} ${day} ${month} ${year}`;
     if (format === 'D MMMM YYYY') return `${day} ${month} ${year}`;
+    if (format === 'DD.MM.YY') {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yy = String(d.getFullYear()).slice(-2);
+      return `${dd}.${mm}.${yy}`;
+    }
+    if (format === 'MM/DD/YY') {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yy = String(d.getFullYear()).slice(-2);
+      return `${mm}/${dd}/${yy}`;
+    }
     return `${dayOfWeek} ${day} ${month} ${year}`;
   } catch { return iso; }
 }

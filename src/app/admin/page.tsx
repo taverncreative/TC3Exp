@@ -3,12 +3,6 @@ import Link from 'next/link';
 export default function AdminIndexPage() {
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-neutral-900 text-white">
-        <div className="max-w-2xl mx-auto px-4 h-12 flex items-center">
-          <span className="text-xs font-mono text-neutral-400">ADMIN</span>
-        </div>
-      </header>
-
       <main className="max-w-2xl mx-auto px-4 py-8 space-y-3">
         <Link
           href="/admin/designs"

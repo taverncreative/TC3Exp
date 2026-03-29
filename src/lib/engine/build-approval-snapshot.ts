@@ -13,6 +13,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { loadDPIForSnapshot } from '@/lib/data/load-dpi-for-snapshot';
 import { buildEffectiveTemplateState } from '@/lib/engine/merge-overrides';
 import { resolveLayout } from '@/lib/engine/resolve-layout';
+import { resolveConcertinaLayout } from '@/lib/engine/resolve-concertina-layout';
 import { buildPersonalisationSnapshot } from '@/lib/engine/build-snapshot';
 import type { CustomerFieldValues } from '@/lib/types/schema';
 
@@ -64,8 +65,10 @@ export async function buildAndSaveApprovalSnapshot(
     defaultAccentSwatch: dpiData.defaultAccentSwatch,
   });
 
-  // Resolve layout
-  const resolvedLayout = resolveLayout(effectiveState, input.personalisationData, accentHex);
+  // Resolve layout — branch by product type
+  const resolvedLayout = dpiData.productTypeSlug === 'concertina-invitation'
+    ? await resolveConcertinaLayout(effectiveState, input.personalisationData, accentHex)
+    : await resolveLayout(effectiveState, input.personalisationData, accentHex);
 
   // Assemble snapshot
   const snapshot = buildPersonalisationSnapshot({

@@ -31,13 +31,6 @@ export default async function OrderDetailsPage({
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-2xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/" className="text-sm font-medium text-brand-900/70">TC3</Link>
-          <span className="text-sm text-brand-900/50">Your Order</span>
-        </div>
-      </header>
-
       <main className="max-w-2xl mx-auto px-4 py-6 space-y-6">
         {/* Header */}
         <div>

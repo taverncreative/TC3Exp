@@ -38,10 +38,11 @@ export async function loadDesignConfigData(
 
   // Parallel queries for all related data
   const [
-    ptRes, fieldsRes, zonesRes, arRes, slotsRes,
+    ptRes, productTypeRes, fieldsRes, zonesRes, arRes, slotsRes,
     foRes, zoRes, paRes, swRes, prRes,
   ] = await Promise.all([
     supabase.from('product_templates').select('*').eq('id', dpi.product_template_id).single(),
+    supabase.from('product_types').select('slug').eq('id', dpi.product_type_id).single(),
     supabase.from('layout_template_fields').select('*').eq('layout_template_id', dpi.layout_template_id).order('sort_order'),
     supabase.from('layout_template_zones').select('*').eq('layout_template_id', dpi.layout_template_id),
     supabase.from('layout_template_accent_rules').select('*').eq('layout_template_id', dpi.layout_template_id),
@@ -95,6 +96,7 @@ export async function loadDesignConfigData(
 
   return {
     dpi,
+    productTypeSlug: productTypeRes.data?.slug ?? 'unknown',
     productTemplate: { ...ptRes.data, width_mm: num(ptRes.data.width_mm), height_mm: num(ptRes.data.height_mm), bleed_mm: num(ptRes.data.bleed_mm), dpi: num(ptRes.data.dpi) },
     typographyPresets: (rawPresets ?? []).map(coercePreset),
     allTypographyPresets: (allPresetsRes.data ?? []).map(coercePreset),

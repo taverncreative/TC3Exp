@@ -287,12 +287,11 @@ export function buildEffectiveTemplateState(
     }
   }
 
+  // Include ALL passed presets in the snapshot — not just field-referenced ones.
+  // Code-computed fields (concertina timeline, RSVP) also look up presets by ID.
   const presetSnapshots: Record<string, TypographyPresetSnapshot> = {};
-  for (const id of referencedPresetIds) {
-    const preset = presetsMap.get(id);
-    if (preset) {
-      presetSnapshots[id] = toPresetSnapshot(preset);
-    }
+  for (const preset of input.typographyPresets) {
+    presetSnapshots[preset.id] = toPresetSnapshot(preset);
   }
 
   return {

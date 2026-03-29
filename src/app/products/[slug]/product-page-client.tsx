@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type {
@@ -17,11 +17,15 @@ import type {
   GlobalColourSwatch,
   PricingTier,
   CustomerFieldValues,
+  RepeaterItem,
 } from '@/lib/types/schema';
 import { buildEffectiveTemplateState } from '@/lib/engine/merge-overrides';
 import { getPriceForQuantity } from '@/lib/utils/pricing';
+import { repeaterItemsToValues, getOffsetRange, clampOffset, getEffectiveSafeZoneBottomPct, isValidQrUrl, DEFAULT_REVERSE_CONFIG } from '@/lib/engine/reverse-config';
 import { LivePreview } from '@/components/live-preview';
+import { ReversePreview } from '@/components/reverse-preview';
 import { PersonalisationForm } from '@/components/personalisation-form';
+import { ReverseRepeaterForm } from '@/components/reverse-form';
 import { AccentSwatchPicker } from '@/components/accent-swatch-picker';
 import { QuantitySelector } from '@/components/quantity-selector';
 import { useCart } from '@/lib/cart-context';
@@ -56,12 +60,13 @@ export function ProductPageClient({
   pricingTiers,
 }: ProductPageClientProps) {
   const { addItem, items } = useCart();
+  const router = useRouter();
 
   const defaultSwatch = swatches.find(
     (s) => s.id === dpi.default_accent_swatch_id
   ) ?? swatches[0];
 
-  // Page modes: 'info' (product page) or 'designing' (personalisation panel open)
+  // ── Core state ──────────────────────────────────────────────────────
   const [designing, setDesigning] = useState(false);
   const [values, setValues] = useState<CustomerFieldValues>({});
   const [disabledFields, setDisabledFields] = useState<Set<string>>(new Set());
@@ -69,6 +74,20 @@ export function ProductPageClient({
   const [accentHex, setAccentHex] = useState(defaultSwatch.hex_value);
   const [quantity, setQuantity] = useState(25);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+
+  // ── Reverse-side state (preserved even when toggle is off) ──────────
+  const [reverseEnabled, setReverseEnabled] = useState(false);
+  const [reverseItems, setReverseItems] = useState<RepeaterItem[]>([{ header: '', body: '' }]);
+  const [reverseOffsetMm, setReverseOffsetMm] = useState(0);
+  const [reverseBlockHeightPct, setReverseBlockHeightPct] = useState(0);
+  const [reverseTooMuchText, setReverseTooMuchText] = useState(false);
+  const [reverseValidationErrors, setReverseValidationErrors] = useState<string[]>([]);
+  const [reverseBackgroundEnabled, setReverseBackgroundEnabled] = useState(true);
+  const [reverseQrEnabled, setReverseQrEnabled] = useState(false);
+  const [reverseQrUrl, setReverseQrUrl] = useState('');
+
+  // ── Design step: 'front' | 'reverse' ───────────────────────────────
+  const [designStep, setDesignStep] = useState<'front' | 'reverse'>('front');
 
   const toggleField = (fieldKey: string) => {
     setDisabledFields((prev) => {
@@ -94,16 +113,8 @@ export function ProductPageClient({
         defaultAccentSwatch: defaultSwatch,
       }),
     [
-      productTemplate,
-      baseFields,
-      baseZones,
-      baseAssetSlots,
-      baseAccentRules,
-      fieldOverrides,
-      zoneOverrides,
-      placedAssets,
-      typographyPresets,
-      defaultSwatch,
+      productTemplate, baseFields, baseZones, baseAssetSlots, baseAccentRules,
+      fieldOverrides, zoneOverrides, placedAssets, typographyPresets, defaultSwatch,
     ]
   );
 
@@ -112,10 +123,47 @@ export function ProductPageClient({
     setAccentHex(hex);
   };
 
-  const router = useRouter();
+  // ── Pricing ─────────────────────────────────────────────────────────
+  const basePricePence = getPriceForQuantity(quantity, pricingTiers);
+  const reverseSurcharge = reverseEnabled ? dpi.reverse_price_pence : 0;
+  const unitPricePence = basePricePence + reverseSurcharge;
 
-  const handleContinue = () => {
-    // Validate required fields (skip disabled fields — customer toggled them off)
+  // ── Reverse offset range (dynamic based on block height) ────────────
+  const offsetRange = getOffsetRange(
+    reverseBlockHeightPct,
+    productTemplate.height_mm,
+    DEFAULT_REVERSE_CONFIG,
+  );
+
+  const handleReverseOffsetChange = useCallback((mm: number) => {
+    const clamped = clampOffset(mm, reverseBlockHeightPct, productTemplate.height_mm);
+    setReverseOffsetMm(clamped);
+  }, [reverseBlockHeightPct, productTemplate.height_mm]);
+
+  const handleBlockHeightChange = useCallback((heightPct: number) => {
+    setReverseBlockHeightPct(heightPct);
+    // Check if block exceeds effective safe zone (accounts for QR space)
+    const effectiveBottom = getEffectiveSafeZoneBottomPct(reverseQrEnabled, productTemplate.height_mm);
+    const safeHeightPct = effectiveBottom - DEFAULT_REVERSE_CONFIG.safeZoneTopPct;
+    setReverseTooMuchText(heightPct > safeHeightPct);
+  }, [reverseQrEnabled, productTemplate.height_mm]);
+
+  // ── Toggle reverse on/off ───────────────────────────────────────────
+  const handleReverseToggle = () => {
+    const next = !reverseEnabled;
+    setReverseEnabled(next);
+    // Ensure at least one item when enabling
+    if (next && reverseItems.length === 0) {
+      setReverseItems([{ header: '', body: '' }]);
+    }
+    // If turning off while on reverse step, go back to front
+    if (!next && designStep === 'reverse') {
+      setDesignStep('front');
+    }
+  };
+
+  // ── Front validation ────────────────────────────────────────────────
+  const validateFront = (): boolean => {
     const requiredFields = effectiveState.fields.filter(
       (f) => f.side === 'front' && f.is_required && f.field_type !== 'static_copy' && !disabledFields.has(f.field_key)
     );
@@ -129,10 +177,70 @@ export function ProductPageClient({
     });
     if (missing.length > 0) {
       setValidationErrors(missing.map((f) => f.field_key));
-      return;
+      return false;
+    }
+    setValidationErrors([]);
+    return true;
+  };
+
+  // ── Reverse validation ──────────────────────────────────────────────
+  const validateReverse = (): boolean => {
+    // Reverse off = no validation (QR state preserved but not validated)
+    if (!reverseEnabled) return true;
+
+    const errors: string[] = [];
+
+    // Validate repeater items (only items that have any content started)
+    reverseItems.forEach((item, idx) => {
+      if (!item.header.trim()) errors.push(`header_${idx}`);
+      if (!item.body.trim()) errors.push(`body_${idx}`);
+    });
+
+    // Validate QR URL when QR is enabled
+    if (reverseQrEnabled && !isValidQrUrl(reverseQrUrl)) {
+      errors.push('qr_url');
     }
 
-    const unitPricePence = getPriceForQuantity(quantity, pricingTiers);
+    if (errors.length > 0) {
+      setReverseValidationErrors(errors);
+      return false;
+    }
+    setReverseValidationErrors([]);
+    return true;
+  };
+
+  // ── Front step CTA ──────────────────────────────────────────────────
+  const handleFrontContinue = () => {
+    if (!validateFront()) return;
+
+    if (reverseEnabled) {
+      // Go to reverse step
+      setDesignStep('reverse');
+    } else {
+      // Go straight to cart — no reverse data included
+      addToCart(false);
+    }
+  };
+
+  // ── Reverse step CTA ───────────────────────────────────────────────
+  const handleReverseContinue = () => {
+    if (!validateReverse()) return;
+    addToCart(true);
+  };
+
+  // ── Add to cart ────────────────────────────────────────────────────
+  const addToCart = (includeReverse: boolean) => {
+    let personalisationData = { ...values };
+
+    // Only include reverse data when reverse is enabled
+    if (includeReverse && reverseEnabled) {
+      const reverseValues = repeaterItemsToValues(
+        reverseItems, reverseOffsetMm, reverseBackgroundEnabled,
+        reverseQrEnabled, reverseQrUrl,
+      );
+      personalisationData = { ...personalisationData, ...reverseValues };
+    }
+
     addItem({
       id: crypto.randomUUID(),
       dpiId: dpi.id,
@@ -142,8 +250,9 @@ export function ProductPageClient({
       unitPricePence,
       accentSwatchId,
       accentHex,
-      personalisationData: values,
+      personalisationData,
       previewImageUrl: dpi.preview_image_url,
+      reverseEnabled: includeReverse && reverseEnabled,
     });
     router.push('/cart');
   };
@@ -151,30 +260,14 @@ export function ProductPageClient({
   const cartCount = items.length;
   const startingPrice = getPriceForQuantity(1, pricingTiers);
 
-  // In info mode, show the preview without customer text (empty values).
-  // In designing mode, show the preview with customer text.
+  // In info mode, show the preview without customer text
   const previewValues = designing ? values : {};
   const previewAccent = designing ? accentHex : defaultSwatch.hex_value;
 
   return (
     <div className="min-h-screen">
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-6xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/invitations" className="text-sm font-medium text-brand-900/70">
-            TC3
-          </Link>
-          <Link
-            href="/cart"
-            className="text-sm font-medium text-brand-900/70 hover:text-brand-900 transition-colors"
-          >
-            Cart{cartCount > 0 && ` (${cartCount})`}
-          </Link>
-        </div>
-      </header>
-
       <main className="max-w-6xl mx-auto px-4 py-4 sm:py-6">
-        {/* Product title — always at top */}
+        {/* Product title */}
         <div className="mb-4">
           <h1 className="text-xl font-medium tracking-tight">
             {dpi.name}
@@ -192,20 +285,62 @@ export function ProductPageClient({
               className={`max-w-[260px] mx-auto sm:max-w-xs lg:max-w-md ${!designing ? 'cursor-pointer' : ''}`}
               onClick={!designing ? () => setDesigning(true) : undefined}
             >
-              <LivePreview
-                productTemplate={effectiveState.product_template}
-                fields={effectiveState.fields}
-                assets={effectiveState.assets}
-                accentRules={effectiveState.accent_rules}
-                zones={effectiveState.zones}
-                customerValues={previewValues}
-                accentHex={previewAccent}
-                maxContentHeightPct={dpi.max_content_height_pct}
-                maxContentWidthPct={dpi.max_content_width_pct}
-                contentGapMm={dpi.content_gap_mm}
-                disabledFields={designing ? disabledFields : undefined}
-              />
+              {designStep === 'front' ? (
+                <LivePreview
+                  productTemplate={effectiveState.product_template}
+                  fields={effectiveState.fields}
+                  assets={effectiveState.assets}
+                  accentRules={effectiveState.accent_rules}
+                  zones={effectiveState.zones}
+                  customerValues={previewValues}
+                  accentHex={previewAccent}
+                  maxContentHeightPct={dpi.max_content_height_pct}
+                  maxContentWidthPct={dpi.max_content_width_pct}
+                  contentGapMm={dpi.content_gap_mm}
+                  disabledFields={designing ? disabledFields : undefined}
+                />
+              ) : (
+                <ReversePreview
+                  productTemplate={effectiveState.product_template}
+                  assets={effectiveState.assets}
+                  accentHex={accentHex}
+                  items={reverseItems}
+                  verticalOffsetMm={reverseOffsetMm}
+                  onBlockHeightChange={handleBlockHeightChange}
+                  showBackground={reverseBackgroundEnabled}
+                  qrEnabled={reverseQrEnabled}
+                  qrUrl={reverseQrUrl}
+                />
+              )}
             </div>
+
+            {/* Side indicator when designing */}
+            {designing && dpi.has_reverse_side && reverseEnabled && (
+              <div className="flex justify-center gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => setDesignStep('front')}
+                  className={`text-xs px-3 py-1 rounded-full transition-colors ${
+                    designStep === 'front'
+                      ? 'bg-brand-900 text-white'
+                      : 'bg-brand-100 text-brand-900/50 hover:text-brand-900/70'
+                  }`}
+                >
+                  Front
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDesignStep('reverse')}
+                  className={`text-xs px-3 py-1 rounded-full transition-colors ${
+                    designStep === 'reverse'
+                      ? 'bg-brand-900 text-white'
+                      : 'bg-brand-100 text-brand-900/50 hover:text-brand-900/70'
+                  }`}
+                >
+                  Back
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Right: Info or Design Controls — 2/5 on desktop */}
@@ -217,26 +352,55 @@ export function ProductPageClient({
                 startingPrice={startingPrice}
                 onCreateDesign={() => setDesigning(true)}
               />
-            ) : (
-              <DesignPanel
+            ) : designStep === 'front' ? (
+              <FrontDesignPanel
                 effectiveState={effectiveState}
+                dpi={dpi}
                 swatches={swatches}
                 pricingTiers={pricingTiers}
                 values={values}
                 disabledFields={disabledFields}
                 accentSwatchId={accentSwatchId}
                 quantity={quantity}
+                unitPricePence={unitPricePence}
                 validationErrors={validationErrors}
+                reverseEnabled={reverseEnabled}
                 onValuesChange={(v) => {
                   setValues(v);
                   setValidationErrors([]);
                 }}
                 onToggleField={toggleField}
                 onAccentSelect={handleAccentSelect}
-                onQuantityChange={(q) => {
-                  setQuantity(q);
+                onQuantityChange={setQuantity}
+                onReverseToggle={handleReverseToggle}
+                onContinue={handleFrontContinue}
+              />
+            ) : (
+              <ReverseDesignPanel
+                reverseItems={reverseItems}
+                reverseOffsetMm={reverseOffsetMm}
+                offsetRange={offsetRange}
+                tooMuchText={reverseTooMuchText}
+                validationErrors={reverseValidationErrors}
+                backgroundEnabled={reverseBackgroundEnabled}
+                qrEnabled={reverseQrEnabled}
+                qrUrl={reverseQrUrl}
+                onItemsChange={(items) => {
+                  setReverseItems(items);
+                  setReverseValidationErrors([]);
                 }}
-                onContinue={handleContinue}
+                onOffsetChange={handleReverseOffsetChange}
+                onBackgroundToggle={() => setReverseBackgroundEnabled((v) => !v)}
+                onQrEnabledChange={(v) => {
+                  setReverseQrEnabled(v);
+                  setReverseValidationErrors((prev) => prev.filter((e) => e !== 'qr_url'));
+                }}
+                onQrUrlChange={(url) => {
+                  setReverseQrUrl(url);
+                  setReverseValidationErrors((prev) => prev.filter((e) => e !== 'qr_url'));
+                }}
+                onBack={() => setDesignStep('front')}
+                onContinue={handleReverseContinue}
               />
             )}
           </div>
@@ -303,6 +467,9 @@ function ProductInfoPanel({
         <ul className="space-y-1.5 text-sm text-brand-900/70">
           <li>Personalised with your names, date &amp; venue</li>
           <li>Choice of accent colours</li>
+          {dpi.has_reverse_side && (
+            <li>Optional reverse side (+{formatPence(dpi.reverse_price_pence)}/card)</li>
+          )}
           <li>Print-ready professional output</li>
           <li>Edit until print deadline</li>
         </ul>
@@ -325,36 +492,44 @@ function ProductInfoPanel({
 }
 
 // =============================================================================
-// DESIGN PANEL — shown after "Create Design"
+// FRONT DESIGN PANEL
 // =============================================================================
 
-function DesignPanel({
+function FrontDesignPanel({
   effectiveState,
+  dpi,
   swatches,
   pricingTiers,
   values,
   disabledFields,
   accentSwatchId,
   quantity,
+  unitPricePence,
   validationErrors,
+  reverseEnabled,
   onValuesChange,
   onToggleField,
   onAccentSelect,
   onQuantityChange,
+  onReverseToggle,
   onContinue,
 }: {
   effectiveState: ReturnType<typeof buildEffectiveTemplateState>;
+  dpi: DesignProductInstance;
   swatches: GlobalColourSwatch[];
   pricingTiers: PricingTier[];
   values: CustomerFieldValues;
   disabledFields: Set<string>;
   accentSwatchId: string;
   quantity: number;
+  unitPricePence: number;
   validationErrors: string[];
+  reverseEnabled: boolean;
   onValuesChange: (v: CustomerFieldValues) => void;
   onToggleField: (fieldKey: string) => void;
   onAccentSelect: (id: string, hex: string) => void;
   onQuantityChange: (q: number) => void;
+  onReverseToggle: () => void;
   onContinue: () => void;
 }) {
   return (
@@ -385,7 +560,43 @@ function DesignPanel({
           quantity={quantity}
           onChange={onQuantityChange}
         />
+        {/* Show total with surcharge */}
+        <div className="mt-2 flex items-center justify-between text-sm">
+          <span className="text-brand-900/50">Total</span>
+          <span className="font-medium">
+            {formatPence(unitPricePence * quantity)}
+          </span>
+        </div>
       </div>
+
+      {/* Reverse side toggle */}
+      {dpi.has_reverse_side && (
+        <div className="border-t border-brand-200/60 pt-4">
+          <label className="flex items-center justify-between cursor-pointer">
+            <div>
+              <span className="text-sm font-medium text-brand-900">Add reverse side</span>
+              <span className="text-xs text-brand-900/50 ml-2">
+                +{formatPence(dpi.reverse_price_pence)}/card
+              </span>
+            </div>
+            <div
+              className={`relative w-10 h-5 rounded-full transition-colors ${
+                reverseEnabled ? 'bg-brand-900' : 'bg-brand-200'
+              }`}
+              onClick={(e) => {
+                e.preventDefault();
+                onReverseToggle();
+              }}
+            >
+              <div
+                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  reverseEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </div>
+          </label>
+        </div>
+      )}
 
       {/* Validation message */}
       {validationErrors.length > 0 && (
@@ -400,7 +611,114 @@ function DesignPanel({
         onClick={onContinue}
         className="w-full py-3.5 rounded-lg text-sm font-medium bg-brand-900 text-white hover:opacity-90 active:scale-[0.99] transition-all"
       >
-        Continue
+        {reverseEnabled ? 'Design Reverse Side \u2192' : 'Continue to Basket'}
+      </button>
+    </div>
+  );
+}
+
+// =============================================================================
+// REVERSE DESIGN PANEL
+// =============================================================================
+
+function ReverseDesignPanel({
+  reverseItems,
+  reverseOffsetMm,
+  offsetRange,
+  tooMuchText,
+  validationErrors,
+  backgroundEnabled,
+  qrEnabled,
+  qrUrl,
+  onItemsChange,
+  onOffsetChange,
+  onBackgroundToggle,
+  onQrEnabledChange,
+  onQrUrlChange,
+  onBack,
+  onContinue,
+}: {
+  reverseItems: RepeaterItem[];
+  reverseOffsetMm: number;
+  offsetRange: { min: number; max: number };
+  tooMuchText: boolean;
+  validationErrors: string[];
+  backgroundEnabled: boolean;
+  qrEnabled: boolean;
+  qrUrl: string;
+  onItemsChange: (items: RepeaterItem[]) => void;
+  onOffsetChange: (mm: number) => void;
+  onBackgroundToggle: () => void;
+  onQrEnabledChange: (enabled: boolean) => void;
+  onQrUrlChange: (url: string) => void;
+  onBack: () => void;
+  onContinue: () => void;
+}) {
+  return (
+    <div className="space-y-5">
+      {/* Back button */}
+      <button
+        type="button"
+        onClick={onBack}
+        className="text-sm font-medium text-brand-900/70 hover:text-brand-900 transition-colors"
+      >
+        &larr; Back to Front
+      </button>
+
+      {/* Background artwork toggle */}
+      <label className="flex items-center justify-between cursor-pointer">
+        <div>
+          <span className="text-sm font-medium text-brand-900">Background artwork</span>
+          <p className="text-xs text-brand-900/40 mt-0.5">
+            Reuse front artwork on the reverse side
+          </p>
+        </div>
+        <div
+          className={`relative w-10 h-5 rounded-full transition-colors ${
+            backgroundEnabled ? 'bg-brand-900' : 'bg-brand-200'
+          }`}
+          onClick={(e) => {
+            e.preventDefault();
+            onBackgroundToggle();
+          }}
+        >
+          <div
+            className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+              backgroundEnabled ? 'translate-x-5' : 'translate-x-0.5'
+            }`}
+          />
+        </div>
+      </label>
+
+      {/* Reverse form */}
+      <ReverseRepeaterForm
+        items={reverseItems}
+        onChange={onItemsChange}
+        verticalOffsetMm={reverseOffsetMm}
+        onOffsetChange={onOffsetChange}
+        offsetRange={offsetRange}
+        tooMuchText={tooMuchText}
+        validationErrors={validationErrors}
+        qrEnabled={qrEnabled}
+        qrUrl={qrUrl}
+        onQrEnabledChange={onQrEnabledChange}
+        onQrUrlChange={onQrUrlChange}
+      />
+
+      {/* Validation message */}
+      {validationErrors.length > 0 && (
+        <p className="text-xs text-red-500 text-center">
+          Please fill in all fields before continuing.
+        </p>
+      )}
+
+      {/* Continue to basket */}
+      <button
+        type="button"
+        onClick={onContinue}
+        className="w-full py-3.5 rounded-lg text-sm font-medium bg-brand-900 text-white hover:opacity-90 active:scale-[0.99] transition-all"
+      >
+        Continue to Basket
       </button>
     </div>
   );

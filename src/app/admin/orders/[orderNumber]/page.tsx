@@ -40,13 +40,6 @@ export default async function AdminOrderPage({
 
   return (
     <div className="min-h-screen bg-neutral-50">
-      <header className="sticky top-0 z-50 bg-neutral-900 text-white">
-        <div className="max-w-4xl mx-auto px-4 h-12 flex items-center gap-3">
-          <span className="text-xs font-mono text-neutral-400">ADMIN</span>
-          <span className="text-sm font-medium">Order {orderNumber}</span>
-        </div>
-      </header>
-
       <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
         {/* Order info */}
         <div className="bg-white rounded-lg border border-neutral-200 p-4 space-y-2">

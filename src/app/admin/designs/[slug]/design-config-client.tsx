@@ -401,40 +401,6 @@ export function DesignConfigClient({
 
   return (
     <div className="min-h-screen bg-neutral-50">
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-neutral-900 text-white">
-        <div className="max-w-7xl mx-auto px-4 h-12 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Link href="/admin/designs" className="text-xs font-mono text-neutral-400 hover:text-white transition-colors">
-              ADMIN
-            </Link>
-            <span className="text-xs text-neutral-600">›</span>
-            <span className="text-sm font-medium">{dpi.name}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            {isPublished ? (
-              <Link href={`/products/${dpi.slug}`} className="text-xs text-neutral-400 hover:text-white transition-colors" target="_blank">
-                View Product Page
-              </Link>
-            ) : (
-              <span className="text-xs text-neutral-500">Draft</span>
-            )}
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isPending}
-              className={`px-4 py-1.5 rounded text-xs font-medium transition-all ${
-                saveStatus === 'saved' ? 'bg-green-600 text-white'
-                : saveStatus === 'error' ? 'bg-red-600 text-white'
-                : 'bg-white text-neutral-900 hover:bg-neutral-100'
-              } ${isPending ? 'opacity-50' : ''}`}
-            >
-              {isPending ? 'Saving...' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Error — Retry' : 'Save Changes'}
-            </button>
-          </div>
-        </div>
-      </header>
-
       <main className="max-w-7xl mx-auto px-4 py-6">
         <div className="lg:grid lg:grid-cols-2 lg:gap-8">
           {/* Left: Live Preview with drag handle */}

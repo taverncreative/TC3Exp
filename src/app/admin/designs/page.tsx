@@ -6,21 +6,6 @@ export default async function AdminDesignsPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-neutral-900 text-white">
-        <div className="max-w-4xl mx-auto px-4 h-12 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-mono text-neutral-400">ADMIN</span>
-            <span className="text-sm font-medium">Designs</span>
-          </div>
-          <Link
-            href="/admin/designs/new"
-            className="px-3 py-1.5 rounded text-xs font-medium bg-white text-neutral-900 hover:bg-neutral-100 transition-colors"
-          >
-            Add New Design
-          </Link>
-        </div>
-      </header>
-
       <main className="max-w-4xl mx-auto px-4 py-6">
         {designs.length === 0 ? (
           <div className="text-center py-12">

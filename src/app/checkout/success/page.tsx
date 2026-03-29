@@ -28,12 +28,6 @@ function SuccessContent() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-2xl mx-auto px-4 h-12 flex items-center">
-          <Link href="/invitations" className="text-sm font-medium text-brand-900/70">TC3</Link>
-        </div>
-      </header>
-
       <main className="max-w-2xl mx-auto px-4 py-16 text-center">
         <div className="mb-6">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-green-50 mb-4">

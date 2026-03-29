@@ -31,6 +31,7 @@ export function registerFonts() {
     fonts: [
       { src: path.join(fontsDir, 'montserrat-light.ttf'), fontWeight: 300 },
       { src: path.join(fontsDir, 'montserrat-regular.ttf'), fontWeight: 400 },
+      { src: path.join(fontsDir, 'montserrat-semibold.ttf'), fontWeight: 600 },
     ],
   });
 

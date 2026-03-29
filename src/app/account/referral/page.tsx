@@ -3,13 +3,6 @@ import Link from 'next/link';
 export default function ReferralPage() {
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-4xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/invitations" className="text-sm font-medium text-brand-900/70">TC3</Link>
-          <Link href="/account" className="text-sm text-brand-900/50 hover:text-brand-900 transition-colors">Dashboard</Link>
-        </div>
-      </header>
-
       <main className="max-w-4xl mx-auto px-4 py-8">
         <h1 className="text-xl font-medium tracking-tight mb-6">Refer a Friend</h1>
 

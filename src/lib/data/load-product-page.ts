@@ -30,6 +30,7 @@ import type {
 
 export interface ProductPageData {
   dpi: DesignProductInstance;
+  productTypeSlug: string;
   productTemplate: ProductTemplate;
   typographyPresets: TypographyPreset[];
   baseFields: LayoutTemplateField[];
@@ -72,6 +73,7 @@ export async function loadProductPageData(
   // 2. Parallel queries for all related data
   const [
     productTemplateResult,
+    productTypeResult,
     fieldsResult,
     zonesResult,
     accentRulesResult,
@@ -86,6 +88,11 @@ export async function loadProductPageData(
       .from('product_templates')
       .select('*')
       .eq('id', dpi.product_template_id)
+      .single(),
+    supabase
+      .from('product_types')
+      .select('slug')
+      .eq('id', dpi.product_type_id)
       .single(),
     supabase
       .from('layout_template_fields')
@@ -155,6 +162,7 @@ export async function loadProductPageData(
 
   return {
     dpi,
+    productTypeSlug: productTypeResult.data?.slug ?? 'unknown',
     productTemplate: coerceProductTemplate(productTemplateResult.data),
     typographyPresets: (rawPresets ?? []).map(coerceTypographyPreset),
     baseFields,

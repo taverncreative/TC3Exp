@@ -576,6 +576,8 @@ export const demoDPI: DesignProductInstance = {
   max_content_height_pct: 60,
   max_content_width_pct: 90,
   content_gap_mm: 5,
+  has_reverse_side: true,
+  reverse_price_pence: 18,
   is_active: true,
   created_at: ts,
   updated_at: ts,

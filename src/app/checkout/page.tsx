@@ -83,11 +83,6 @@ export default function CheckoutPage() {
   if (items.length === 0) {
     return (
       <div className="min-h-screen">
-        <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-          <div className="max-w-2xl mx-auto px-4 h-12 flex items-center">
-            <Link href="/" className="text-sm font-medium text-brand-900/70">TC3</Link>
-          </div>
-        </header>
         <main className="max-w-2xl mx-auto px-4 py-12 text-center">
           <p className="text-sm text-brand-900/50 mb-4">Your cart is empty.</p>
           <Link href="/" className="text-sm font-medium text-brand-900/70 hover:text-brand-900">
@@ -100,15 +95,6 @@ export default function CheckoutPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-2xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/" className="text-sm font-medium text-brand-900/70">TC3</Link>
-          <Link href="/cart" className="text-sm text-brand-900/50 hover:text-brand-900">
-            Back to Cart
-          </Link>
-        </div>
-      </header>
-
       <main className="max-w-2xl mx-auto px-4 py-6">
         <h1 className="text-xl font-medium tracking-tight mb-6">Checkout</h1>
 

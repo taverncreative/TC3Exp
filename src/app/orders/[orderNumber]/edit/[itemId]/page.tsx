@@ -8,6 +8,7 @@ import { loadSwatchesForEdit } from '@/lib/data/load-swatches';
 import { buildEffectiveTemplateState } from '@/lib/engine/merge-overrides';
 import { EditPersonalisationClient } from './edit-client';
 import type { CustomerFieldValues } from '@/lib/types/schema';
+import { hasReverseContent } from '@/lib/engine/reverse-config';
 
 export default async function EditPersonalisationPage({
   params,
@@ -69,17 +70,22 @@ export default async function EditPersonalisationPage({
     (s) => s.id === item.accentSwatchId
   )?.hex_value ?? dpiData.defaultAccentSwatch?.hex_value ?? '#1a1a1a';
 
+  // Only allow reverse editing if reverse was part of the original purchase
+  const initialValues = item.personalisationData as CustomerFieldValues;
+  const purchasedWithReverse = hasReverseContent(initialValues);
+
   return (
     <EditPersonalisationClient
       orderNumber={orderNumber}
       orderItemId={itemId}
       dpiName={item.dpiName}
-      initialValues={item.personalisationData as CustomerFieldValues}
+      initialValues={initialValues}
       initialAccentSwatchId={item.accentSwatchId ?? dpiData.defaultAccentSwatch?.id ?? ''}
       initialAccentHex={currentAccentHex}
       effectiveState={effectiveState}
       swatches={swatches}
       printCutoffAt={order.printCutoffAt}
+      hasReverse={purchasedWithReverse}
     />
   );
 }

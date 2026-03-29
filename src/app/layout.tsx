@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { CartProvider } from '@/lib/cart-context';
 import { CustomFontLoader } from '@/components/custom-font-loader';
+import { SiteHeader } from '@/components/site-header';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -24,6 +25,7 @@ export default function RootLayout({
       <body className="bg-brand-50 text-brand-900 antialiased font-sans">
         <CartProvider>
           <CustomFontLoader />
+          <SiteHeader />
           {children}
         </CartProvider>
       </body>

@@ -1,15 +1,26 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState, useTransition, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type {
   EffectiveTemplateState,
   GlobalColourSwatch,
   CustomerFieldValues,
+  RepeaterItem,
 } from '@/lib/types/schema';
+import {
+  parseRepeaterItemsRaw,
+  parseQrState,
+  repeaterItemsToValues,
+  getOffsetRange,
+  clampOffset,
+  DEFAULT_REVERSE_CONFIG,
+} from '@/lib/engine/reverse-config';
 import { LivePreview } from '@/components/live-preview';
+import { ReversePreview } from '@/components/reverse-preview';
 import { PersonalisationForm } from '@/components/personalisation-form';
+import { ReverseRepeaterForm } from '@/components/reverse-form';
 import { AccentSwatchPicker } from '@/components/accent-swatch-picker';
 import { savePersonalisationEdit, saveAndConfirmForPrint } from './actions';
 import { formatCutoff } from '@/lib/utils/cutoff';
@@ -24,6 +35,8 @@ interface EditPersonalisationClientProps {
   effectiveState: EffectiveTemplateState;
   swatches: GlobalColourSwatch[];
   printCutoffAt: string | null;
+  /** Whether reverse was part of the purchased item */
+  hasReverse?: boolean;
 }
 
 export function EditPersonalisationClient({
@@ -36,19 +49,77 @@ export function EditPersonalisationClient({
   effectiveState,
   swatches,
   printCutoffAt,
+  hasReverse = false,
 }: EditPersonalisationClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [pendingAction, setPendingAction] = useState<'save' | 'confirm' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [values, setValues] = useState<CustomerFieldValues>(initialValues);
+  // Split initial values: front values vs reverse values
+  const initialFrontValues: CustomerFieldValues = {};
+  for (const [key, val] of Object.entries(initialValues)) {
+    if (!key.startsWith('reverse_')) {
+      initialFrontValues[key] = val;
+    }
+  }
+
+  const [values, setValues] = useState<CustomerFieldValues>(initialFrontValues);
   const [accentSwatchId, setAccentSwatchId] = useState(initialAccentSwatchId);
   const [accentHex, setAccentHex] = useState(initialAccentHex);
+
+  // Reverse state — only used when hasReverse (purchased with reverse)
+  const [reverseItems, setReverseItems] = useState<RepeaterItem[]>(() =>
+    hasReverse ? parseRepeaterItemsRaw(initialValues) : [{ header: '', body: '' }]
+  );
+  const [reverseOffsetMm, setReverseOffsetMm] = useState(() => {
+    const raw = initialValues['reverse_vertical_offset_mm'];
+    return typeof raw === 'string' ? parseFloat(raw) || 0 : 0;
+  });
+  const [reverseBlockHeightPct, setReverseBlockHeightPct] = useState(0);
+  const [reverseBackgroundEnabled, setReverseBackgroundEnabled] = useState(() => {
+    const raw = initialValues['reverse_background_enabled'];
+    return raw !== 'false'; // default true when key absent or 'true'
+  });
+  const [reverseQrEnabled, setReverseQrEnabled] = useState(() => {
+    const qr = parseQrState(initialValues);
+    return qr.enabled;
+  });
+  const [reverseQrUrl, setReverseQrUrl] = useState(() => {
+    const qr = parseQrState(initialValues);
+    return qr.url;
+  });
+  const [designStep, setDesignStep] = useState<'front' | 'reverse'>('front');
 
   const handleAccentSelect = (swatchId: string, hex: string) => {
     setAccentSwatchId(swatchId);
     setAccentHex(hex);
+  };
+
+  // Reverse offset
+  const offsetRange = getOffsetRange(
+    reverseBlockHeightPct,
+    effectiveState.product_template.height_mm,
+    DEFAULT_REVERSE_CONFIG,
+  );
+
+  const handleReverseOffsetChange = useCallback((mm: number) => {
+    const clamped = clampOffset(mm, reverseBlockHeightPct, effectiveState.product_template.height_mm);
+    setReverseOffsetMm(clamped);
+  }, [reverseBlockHeightPct, effectiveState.product_template.height_mm]);
+
+  const handleBlockHeightChange = useCallback((heightPct: number) => {
+    setReverseBlockHeightPct(heightPct);
+  }, []);
+
+  // Build full values (front + reverse) for save
+  const buildFullValues = (): CustomerFieldValues => {
+    if (!hasReverse) return values;
+    const reverseVals = repeaterItemsToValues(
+      reverseItems, reverseOffsetMm, reverseBackgroundEnabled,
+      reverseQrEnabled, reverseQrUrl,
+    );
+    return { ...values, ...reverseVals };
   };
 
   const handleSave = () => {
@@ -58,10 +129,9 @@ export function EditPersonalisationClient({
       const result = await savePersonalisationEdit(
         orderNumber,
         orderItemId,
-        values,
+        buildFullValues(),
         accentSwatchId || null,
       );
-
       if (result.success) {
         router.push(`/orders/${orderNumber}`);
         router.refresh();
@@ -79,10 +149,9 @@ export function EditPersonalisationClient({
       const result = await saveAndConfirmForPrint(
         orderNumber,
         orderItemId,
-        values,
+        buildFullValues(),
         accentSwatchId || null,
       );
-
       if (result.success) {
         router.push(`/orders/${orderNumber}`);
         router.refresh();
@@ -97,19 +166,6 @@ export function EditPersonalisationClient({
 
   return (
     <div className="min-h-screen">
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-6xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link
-            href={`/orders/${orderNumber}`}
-            className="text-sm font-medium text-brand-900/70 hover:text-brand-900 transition-colors"
-          >
-            ← Back to Order
-          </Link>
-          <span className="text-sm text-brand-900/50">Edit Personalisation</span>
-        </div>
-      </header>
-
       <main className="max-w-6xl mx-auto px-4 py-4 sm:py-6">
         {/* Title */}
         <div className="mb-4">
@@ -125,18 +181,60 @@ export function EditPersonalisationClient({
           {/* Preview */}
           <div className="lg:col-span-3 lg:sticky lg:top-16 lg:self-start">
             <div className="max-w-[260px] mx-auto sm:max-w-xs lg:max-w-md">
-              <LivePreview
-                productTemplate={effectiveState.product_template}
-                fields={effectiveState.fields}
-                assets={effectiveState.assets}
-                accentRules={effectiveState.accent_rules}
-                zones={effectiveState.zones}
-                customerValues={values}
-                accentHex={accentHex}
-              />
+              {designStep === 'front' ? (
+                <LivePreview
+                  productTemplate={effectiveState.product_template}
+                  fields={effectiveState.fields}
+                  assets={effectiveState.assets}
+                  accentRules={effectiveState.accent_rules}
+                  zones={effectiveState.zones}
+                  customerValues={values}
+                  accentHex={accentHex}
+                />
+              ) : (
+                <ReversePreview
+                  productTemplate={effectiveState.product_template}
+                  assets={effectiveState.assets}
+                  accentHex={accentHex}
+                  items={reverseItems}
+                  verticalOffsetMm={reverseOffsetMm}
+                  onBlockHeightChange={handleBlockHeightChange}
+                  showBackground={reverseBackgroundEnabled}
+                  qrEnabled={reverseQrEnabled}
+                  qrUrl={reverseQrUrl}
+                />
+              )}
             </div>
 
-            {/* Cutoff deadline — shown near the preview */}
+            {/* Side toggle for reverse-enabled items */}
+            {hasReverse && (
+              <div className="flex justify-center gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => setDesignStep('front')}
+                  className={`text-xs px-3 py-1 rounded-full transition-colors ${
+                    designStep === 'front'
+                      ? 'bg-brand-900 text-white'
+                      : 'bg-brand-100 text-brand-900/50 hover:text-brand-900/70'
+                  }`}
+                >
+                  Front
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDesignStep('reverse')}
+                  className={`text-xs px-3 py-1 rounded-full transition-colors ${
+                    designStep === 'reverse'
+                      ? 'bg-brand-900 text-white'
+                      : 'bg-brand-100 text-brand-900/50 hover:text-brand-900/70'
+                  }`}
+                >
+                  Back
+                </button>
+              </div>
+            )}
+
+            {/* Cutoff deadline */}
             {cutoffFormatted && (
               <div className="mt-3 text-center">
                 <p className="text-xs text-brand-900/50">
@@ -148,21 +246,65 @@ export function EditPersonalisationClient({
 
           {/* Controls */}
           <div className="lg:col-span-2 mt-5 lg:mt-0 space-y-5">
-            {/* Accent Colour */}
-            <AccentSwatchPicker
-              swatches={swatches}
-              selectedId={accentSwatchId}
-              onSelect={handleAccentSelect}
-            />
+            {designStep === 'front' ? (
+              <>
+                {/* Accent Colour */}
+                <AccentSwatchPicker
+                  swatches={swatches}
+                  selectedId={accentSwatchId}
+                  onSelect={handleAccentSelect}
+                />
 
-            {/* Personalisation Form */}
-            <div className="border-t border-brand-200/60 pt-4">
-              <PersonalisationForm
-                fields={effectiveState.fields}
-                values={values}
-                onChange={setValues}
-              />
-            </div>
+                {/* Personalisation Form */}
+                <div className="border-t border-brand-200/60 pt-4">
+                  <PersonalisationForm
+                    fields={effectiveState.fields}
+                    values={values}
+                    onChange={setValues}
+                  />
+                </div>
+              </>
+            ) : (
+              /* Reverse editing */
+              <div className="space-y-5">
+                {/* Background artwork toggle */}
+                <label className="flex items-center justify-between cursor-pointer">
+                  <div>
+                    <span className="text-sm font-medium text-brand-900">Background artwork</span>
+                    <p className="text-xs text-brand-900/40 mt-0.5">
+                      Reuse front artwork on the reverse side
+                    </p>
+                  </div>
+                  <div
+                    className={`relative w-10 h-5 rounded-full transition-colors ${
+                      reverseBackgroundEnabled ? 'bg-brand-900' : 'bg-brand-200'
+                    }`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setReverseBackgroundEnabled((v) => !v);
+                    }}
+                  >
+                    <div
+                      className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                        reverseBackgroundEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </div>
+                </label>
+
+                <ReverseRepeaterForm
+                  items={reverseItems}
+                  onChange={setReverseItems}
+                  verticalOffsetMm={reverseOffsetMm}
+                  onOffsetChange={handleReverseOffsetChange}
+                  offsetRange={offsetRange}
+                  qrEnabled={reverseQrEnabled}
+                  qrUrl={reverseQrUrl}
+                  onQrEnabledChange={setReverseQrEnabled}
+                  onQrUrlChange={setReverseQrUrl}
+                />
+              </div>
+            )}
 
             {/* Error */}
             {error && (

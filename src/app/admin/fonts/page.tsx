@@ -127,16 +127,6 @@ export default function FontsPage() {
 
   return (
     <div className="min-h-screen bg-neutral-50">
-      <header className="sticky top-0 z-50 bg-neutral-900 text-white">
-        <div className="max-w-3xl mx-auto px-4 h-12 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Link href="/admin" className="text-xs font-mono text-neutral-400 hover:text-white transition-colors">ADMIN</Link>
-            <span className="text-xs text-neutral-600">›</span>
-            <span className="text-sm font-medium">Fonts</span>
-          </div>
-        </div>
-      </header>
-
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-6">
         {/* Upload form */}
         <section className="bg-white rounded-lg border border-neutral-200 p-4 space-y-3">

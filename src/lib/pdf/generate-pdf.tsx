@@ -21,12 +21,22 @@ import type {
 // react-pdf uses pt internally. 1mm = 2.8346pt
 const MM_TO_PT = 2.8346;
 
+export type PdfRenderMode = 'live-text' | 'flattened';
+
 /**
  * Generates a print-ready PDF buffer from a personalisation snapshot.
+ *
+ * @param mode - 'flattened' (default): rasterise artwork to high-res PNG, place as full-page image.
+ *               'live-text': compose text fields via @react-pdf/renderer (legacy fallback).
  */
 export async function generatePDFBuffer(
-  snapshot: PersonalisationSnapshot
+  snapshot: PersonalisationSnapshot,
+  mode: PdfRenderMode = 'flattened',
 ): Promise<Buffer> {
+  if (mode === 'flattened') {
+    return generateFlattenedPDF(snapshot);
+  }
+
   registerFonts();
 
   const spec = snapshot.product_template_spec;
@@ -37,8 +47,15 @@ export async function generatePDFBuffer(
   const pageHeightMm = spec.height_mm + spec.bleed_mm * 2;
   const bleedMm = spec.bleed_mm;
 
+  // Back page: only when resolved.back exists AND has content (never blank).
+  // Content = repeater fields OR QR asset. resolved.back is only set by
+  // resolveLayout when actual content exists (items or QR), so checking
+  // fields OR assets is safe — no risk of blank artwork-only pages.
+  const hasBack = resolved.back && (resolved.back.fields.length > 0 || resolved.back.assets.length > 0);
+
   const doc = (
     <Document>
+      {/* Front page */}
       <Page
         size={{
           width: pageWidthMm * MM_TO_PT,
@@ -67,6 +84,36 @@ export async function generatePDFBuffer(
           />
         ))}
       </Page>
+
+      {/* Back page — only when reverse content exists */}
+      {hasBack && (
+        <Page
+          size={{
+            width: pageWidthMm * MM_TO_PT,
+            height: pageHeightMm * MM_TO_PT,
+          }}
+          style={styles.page}
+        >
+          {resolved.back!.assets.map((asset) => (
+            <AssetElement
+              key={`back-${asset.slot_key}`}
+              asset={asset}
+              bleedMm={bleedMm}
+              cardWidthMm={spec.width_mm}
+              cardHeightMm={spec.height_mm}
+            />
+          ))}
+
+          {resolved.back!.fields.map((field) => (
+            <FieldElement
+              key={field.field_key}
+              field={field}
+              spec={spec}
+              bleedMm={bleedMm}
+            />
+          ))}
+        </Page>
+      )}
     </Document>
   );
 
@@ -90,7 +137,7 @@ function AssetElement({
   cardHeightMm: number;
 }) {
   const isImage =
-    asset.asset_url.startsWith('http') || asset.asset_url.startsWith('/');
+    asset.asset_url.startsWith('http') || asset.asset_url.startsWith('/') || asset.asset_url.startsWith('data:');
 
   if (!isImage) return null;
 
@@ -232,6 +279,82 @@ function PairedNamesElement({
       <Text style={baseStyle}>{name2}</Text>
     </View>
   );
+}
+
+// =============================================================================
+// FLATTENED MODE — rasterise artwork to PNG, place as full-page image
+// =============================================================================
+
+async function generateFlattenedPDF(
+  snapshot: PersonalisationSnapshot,
+): Promise<Buffer> {
+  // Dynamic import to keep Puppeteer out of the default code path
+  const { rasteriseArtwork } = await import('./rasterise-artwork');
+
+  registerFonts();
+
+  const spec = snapshot.product_template_spec;
+  const pageWidthMm = spec.width_mm + spec.bleed_mm * 2;
+  const pageHeightMm = spec.height_mm + spec.bleed_mm * 2;
+
+  const rasterised = await rasteriseArtwork(snapshot);
+
+  // Convert PNG buffers to data URIs for react-pdf Image
+  const frontDataUri = pngBufferToDataUri(rasterised.front);
+  const backDataUri = rasterised.back
+    ? pngBufferToDataUri(rasterised.back)
+    : null;
+
+  const doc = (
+    <Document>
+      <Page
+        size={{
+          width: pageWidthMm * MM_TO_PT,
+          height: pageHeightMm * MM_TO_PT,
+        }}
+        style={styles.page}
+      >
+        <Image
+          src={frontDataUri}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: pageWidthMm * MM_TO_PT,
+            height: pageHeightMm * MM_TO_PT,
+          }}
+        />
+      </Page>
+
+      {backDataUri && (
+        <Page
+          size={{
+            width: pageWidthMm * MM_TO_PT,
+            height: pageHeightMm * MM_TO_PT,
+          }}
+          style={styles.page}
+        >
+          <Image
+            src={backDataUri}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: pageWidthMm * MM_TO_PT,
+              height: pageHeightMm * MM_TO_PT,
+            }}
+          />
+        </Page>
+      )}
+    </Document>
+  );
+
+  const buffer = await renderToBuffer(doc);
+  return Buffer.from(buffer);
+}
+
+function pngBufferToDataUri(buffer: Buffer): string {
+  return `data:image/png;base64,${buffer.toString('base64')}`;
 }
 
 // =============================================================================

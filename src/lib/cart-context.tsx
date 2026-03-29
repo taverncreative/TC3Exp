@@ -18,6 +18,7 @@ export interface CartItem {
   accentHex: string;
   personalisationData: CustomerFieldValues;
   previewImageUrl: string | null;
+  reverseEnabled?: boolean;
 }
 
 // =============================================================================

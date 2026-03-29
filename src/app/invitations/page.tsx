@@ -9,20 +9,6 @@ export default async function InvitationsPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-50 bg-brand-50/95 backdrop-blur-sm border-b border-brand-200/40">
-        <div className="max-w-5xl mx-auto px-4 h-12 flex items-center justify-between">
-          <Link href="/" className="text-sm font-medium text-brand-900/70">
-            TC3
-          </Link>
-          <Link
-            href="/cart"
-            className="text-sm font-medium text-brand-900/70 hover:text-brand-900 transition-colors"
-          >
-            Cart
-          </Link>
-        </div>
-      </header>
-
       <main className="max-w-5xl mx-auto px-4 py-8">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-medium tracking-tight">

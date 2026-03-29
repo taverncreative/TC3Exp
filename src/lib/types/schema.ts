@@ -245,9 +245,17 @@ export interface DesignProductInstance {
   max_content_height_pct: number;
   max_content_width_pct: number;
   content_gap_mm: number;
+  has_reverse_side: boolean;
+  reverse_price_pence: number;
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** Repeater item for reverse-side content block */
+export interface RepeaterItem {
+  header: string;
+  body: string;
 }
 
 export interface DPIFieldOverride {
