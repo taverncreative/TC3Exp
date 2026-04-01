@@ -5,6 +5,10 @@
  * JSONB snapshot structures are defined separately below the table types.
  */
 
+import type { FoldLineSpec } from './artboard';
+export type { FoldLineSpec } from './artboard';
+export type { DerivedPanel, ArtboardFieldPlacement } from './artboard';
+
 // =============================================================================
 // COMMON TYPES
 // =============================================================================
@@ -18,6 +22,7 @@ export type ZoneType = 'safe' | 'exclusion';
 export type AccentTargetType = 'field_text' | 'asset_region' | 'border' | 'background_shape';
 export type BlendMode = 'normal' | 'multiply' | 'overlay';
 export type FieldType = 'text' | 'textarea' | 'paired_names' | 'date' | 'time' | 'static_copy';
+export type CustomFieldType = 'short_text' | 'long_text' | 'repeater' | 'names' | 'date' | 'timeline';
 export type DPIStatus = 'draft' | 'review' | 'published' | 'archived';
 export type OrderStatus = 'draft' | 'pending_approval' | 'approved' | 'in_production' | 'shipped' | 'delivered' | 'cancelled';
 export type ApprovalStatus = 'pending' | 'approved' | 'revision_requested' | 'resubmitted';
@@ -42,6 +47,7 @@ export interface ProductTemplate {
   id: string;
   name: string;
   slug: string;
+  product_type_id: string;
   width_mm: number;
   height_mm: number;
   bleed_mm: number;
@@ -49,9 +55,12 @@ export interface ProductTemplate {
   orientation: Orientation;
   description: string | null;
   is_active: boolean;
+  fold_lines?: FoldLineSpec[] | null;
+  two_sided?: boolean;
   created_at: string;
   updated_at: string;
 }
+
 
 export interface TypographyPreset {
   id: string;
@@ -124,6 +133,8 @@ export interface LayoutTemplateField {
   display_format: string | null;
   // visibility
   is_hidden: boolean;
+  // artboard creator panel assignment (null/undefined for legacy product types)
+  panel_key?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -252,10 +263,84 @@ export interface DesignProductInstance {
   updated_at: string;
 }
 
+export interface DesignUpload {
+  id: string;
+  name: string;
+  image_url: string;
+  slug: string | null;
+  thumbnail_url: string | null;
+  source_zip_name: string | null;
+  status: 'draft' | 'assigned';
+  created_at: string;
+}
+
+export interface DesignTemplate {
+  id: string;
+  name: string;
+  slug: string;
+  product_template_id: string;
+  layout_template_id: string;
+  default_pricing_template_id: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Repeater item for reverse-side content block */
 export interface RepeaterItem {
   header: string;
   body: string;
+}
+
+/** Per-property typography overrides stored inline in repeater default_value JSON */
+export interface RepeaterStyleOverrides {
+  fontSizePt?: number;
+  strokeWeightPx?: number;
+  letterSpacingEm?: number;
+  textTransform?: string;
+  lineHeightRatio?: number;
+  isAccentColored?: boolean;
+}
+
+/** Full repeater data stored as JSON in default_value */
+export interface RepeaterData {
+  items: RepeaterItem[];
+  columns?: number;
+  headerStyle?: RepeaterStyleOverrides;
+  bodyStyle?: RepeaterStyleOverrides;
+}
+
+export interface DPICustomField {
+  id: string;
+  dpi_id: string;
+  field_key: string;
+  field_type: CustomFieldType;
+  label: string;
+  placeholder: string | null;
+  default_value: string | null;  // JSON for repeater: RepeaterItem[], JSON for names: PairedNamesValue
+  sort_order: number;
+  section: string;
+  typography_preset_id: string | null;
+  max_font_size_pt: number | null;
+  width_pct: number;
+  is_accent_colored: boolean;
+  repeater_header_preset_id: string | null;
+  repeater_body_preset_id: string | null;
+  repeater_columns: number;  // 1 or 2 — column layout for repeater items
+  // Names-specific fields
+  connector_preset_id: string | null;
+  names_connector: string | null;
+  names_on_one_line: boolean;
+  names_line_spacing_mm: number | null;
+  connector_is_accent_colored: boolean;
+  // Additional styling
+  stroke_weight_px: number;
+  letter_spacing_em: number | null;
+  text_transform: string | null;
+  // Date-specific
+  display_format: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DPIFieldOverride {
@@ -283,6 +368,7 @@ export interface DPIFieldOverride {
   stroke_weight_px: number | null;
   display_format: string | null;
   is_hidden: boolean | null;
+  is_removed: boolean | null;
   letter_spacing_em: number | null;
   text_transform: string | null;
   connector_font_size_pt: number | null;
@@ -437,6 +523,8 @@ export interface PairedNamesValue {
   name1: string;
   name2: string;
   connector: string;
+  /** Customer toggle: force each name onto two lines */
+  names_on_two_lines?: boolean;
 }
 
 /** Layer 2: Effective template state (merged base + overrides) */
@@ -474,6 +562,9 @@ export interface EffectiveFieldDefinition {
   display_format: string | null;
   // per-design visibility
   is_hidden: boolean;
+  is_removed: boolean;
+  // artboard creator panel assignment
+  panel_key?: string | null;
 }
 
 export interface EffectiveZone {
@@ -512,6 +603,8 @@ export interface ProductTemplateSpec {
   bleed_mm: number;
   dpi: number;
   orientation: Orientation;
+  fold_lines?: FoldLineSpec[] | null;
+  two_sided?: boolean;
 }
 
 export interface PricingSnapshot {
@@ -526,11 +619,103 @@ export interface PricingSnapshot {
 export interface ResolvedLayout {
   front: ResolvedSide;
   back?: ResolvedSide;
+  /** Set when the layout engine auto-switched a 1-column repeater to 2 columns due to overflow */
+  autoTwoColumn?: boolean;
+}
+
+export interface ResolvedTimelineItem {
+  index: number;
+  label: string;
+  time: string;
+  icon: string;           // URL from Supabase, or icon key for fallback
+  centerXMm: number;
+  /** Whether this label wraps to 2 lines */
+  wrapped: boolean;
+}
+
+export interface ResolvedTimelineBlock {
+  items: ResolvedTimelineItem[];
+  // Geometry (all in mm, absolute Y positions)
+  iconYMm: number;
+  iconSizeMm: number;
+  lineYMm: number;
+  lineLeftMm: number;
+  lineRightMm: number;
+  dotRadiusMm: number;
+  labelYMm: number;
+  timeYMm: number;
+  cellWidthMm: number;
+  /** Number of label lines (1 or 2) — affects vertical spacing */
+  labelLineCount: number;
+  // Typography
+  labelFontSizePt: number;
+  timeFontSizePt: number;
+  labelTrackingEm: number;
+  labelFontFamily: string;
+  labelFontWeight: number;
+  timeFontFamily: string;
+  timeFontWeight: number;
+  // Styling
+  accentHex: string;
+  textColorHex: string;
+  lineColorHex: string;
+  // Divider
+  dividerYMm: number;
+  dividerWidthMm: number;
+  dividerXMm: number;
+  dividerOpacity: number;
+  /** Total height of the timeline block in mm (icon top to time bottom, no divider) */
+  contentHeightMm: number;
+  /** Total height including divider */
+  totalHeightMm: number;
+  // State
+  scaled: boolean;
+  visible: boolean;
+}
+
+/** Vertical timeline item (gatefold right panel — stacked top-to-bottom) */
+export interface ResolvedVerticalTimelineItem {
+  index: number;
+  label: string;
+  time: string;
+  icon: string;
+  centerYMm: number;       // Y centre of this event's icon
+  centerXMm: number;       // X centre within the panel
+}
+
+/** Vertical timeline block geometry (gatefold) */
+export interface ResolvedVerticalTimelineBlock {
+  items: ResolvedVerticalTimelineItem[];
+  // Geometry (mm, absolute positions on the full artboard)
+  iconSizeMm: number;
+  iconXMm: number;          // X centre of all icons (aligned vertically)
+  lineXMm: number;          // X of the vertical connecting line
+  lineTopMm: number;        // Y start of connecting line
+  lineBottomMm: number;     // Y end of connecting line
+  labelXMm: number;         // X start of label text (to the right of icons)
+  labelWidthMm: number;     // Available width for label text
+  // Typography
+  labelFontSizePt: number;
+  timeFontSizePt: number;
+  labelTrackingEm: number;
+  labelFontFamily: string;
+  labelFontWeight: number;
+  timeFontFamily: string;
+  timeFontWeight: number;
+  // Styling
+  accentHex: string;
+  textColorHex: string;
+  lineColorHex: string;
+  // State
+  scaled: boolean;
+  visible: boolean;
 }
 
 export interface ResolvedSide {
   fields: ResolvedField[];
   assets: ResolvedAsset[];
+  timelineBlock?: ResolvedTimelineBlock;
+  verticalTimelineBlock?: ResolvedVerticalTimelineBlock;
 }
 
 export interface ResolvedField {
@@ -553,6 +738,20 @@ export interface ResolvedField {
   resolved_lines: string[];
   auto_fit_applied: boolean;
   auto_fit_scale: number;
+  resolved_stroke_weight_px: number;
+  // Connector typography (paired_names fields only)
+  connector_font_family?: string;
+  connector_font_size_pt?: number;
+  connector_font_weight?: number;
+  connector_font_style?: FontStyle;
+  connector_letter_spacing_em?: number;
+  connector_text_transform?: TextTransform;
+  connector_color_hex?: string;
+  connector_is_accent_colored?: boolean;
+  names_line_spacing_mm?: number;
+  names_on_one_line?: boolean;
+  /** Customer-set: force each name onto two lines */
+  names_on_two_lines?: boolean;
 }
 
 export interface ResolvedAsset {
@@ -584,4 +783,42 @@ export interface EffectiveTemplateState {
   accent_rules: EffectiveAccentRule[];
   default_accent_hex: string | null;
   typography_presets: Record<string, TypographyPresetSnapshot>;
+}
+
+// =============================================================================
+// FIELD BANK
+// =============================================================================
+
+export interface FieldTemplateConfig {
+  label: string;
+  placeholder: string | null;
+  default_value: string | null;
+  section: string;
+  width_pct: number;
+  is_accent_colored: boolean;
+  typography_preset_id: string | null;
+  max_font_size_pt: number | null;
+  stroke_weight_px: number;
+  letter_spacing_em: number | null;
+  text_transform: string | null;
+  repeater_header_preset_id: string | null;
+  repeater_body_preset_id: string | null;
+  repeater_columns: number;
+  connector_preset_id: string | null;
+  names_connector: string | null;
+  names_on_one_line: boolean;
+  names_line_spacing_mm: number | null;
+  connector_is_accent_colored: boolean;
+}
+
+export interface FieldTemplate {
+  id: string;
+  name: string;
+  field_type: CustomFieldType;
+  tags: string[];
+  config: FieldTemplateConfig;
+  source_dpi_id: string | null;
+  source_field_key: string | null;
+  created_at: string;
+  updated_at: string;
 }

@@ -90,6 +90,10 @@ export function fontSizeCqi(fontSizePt: number, cardWidthMm: number): string {
 
 /**
  * Build CSS properties from a typography preset snapshot.
+ *
+ * Stroke weight is stored as a slider value and rendered via `-webkit-text-stroke`.
+ * A 2× multiplier is applied so that small slider changes (0.3→0.5) produce
+ * clearly visible weight changes even on small text (~8px rendered).
  */
 export function typoStyles(
   typo: TypographyPresetSnapshot,
@@ -109,7 +113,16 @@ export function typoStyles(
     color,
   };
   if (strokeWeightPx && strokeWeightPx > 0) {
-    styles.WebkitTextStroke = `${strokeWeightPx}px ${color}`;
+    const effective = strokeWeightPx * 2;
+    styles.WebkitTextStroke = `${effective}px ${color}`;
+  } else if (strokeWeightPx && strokeWeightPx < 0) {
+    // Negative stroke → thin the letterforms using a white stroke.
+    // Quadratic dampening so small values create subtle changes:
+    // -0.1 → 0.02px, -0.2 → 0.08px, -0.5 → 0.5px, -1.0 → 2.0px
+    const abs = Math.abs(strokeWeightPx);
+    const dampened = abs * abs * 2;
+    styles.WebkitTextStroke = `${dampened}px white`;
+    styles.paintOrder = 'fill stroke';
   }
   return styles;
 }

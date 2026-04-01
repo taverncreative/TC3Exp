@@ -19,6 +19,11 @@ export function RsvpEditor({ values, onChange }: RsvpEditorProps) {
     onChange({ ...values, [key]: value });
   };
 
+  const toggleField = (key: string) => {
+    const current = values[key] === 'true';
+    onChange({ ...values, [key]: current ? 'false' : 'true' });
+  };
+
   const switchMode = (newMode: RsvpMode) => {
     onChange({ ...values, rsvp_mode: newMode });
   };
@@ -26,12 +31,7 @@ export function RsvpEditor({ values, onChange }: RsvpEditorProps) {
   const rsvpUrl = (values.rsvp_url as string) || '';
   const urlInvalid = rsvpUrl !== '' && !isValidQrUrl(rsvpUrl);
   const showUrlError = urlTouched && urlInvalid;
-
-  // Check if postcard mode has at least one option filled
-  const hasAnyOption = Array.from(
-    { length: RSVP_CONFIG.postcard.maxOptions },
-    (_, i) => (values[`rsvp_option_${i}`] as string) || '',
-  ).some((v) => v.length > 0);
+  const showQrCode = values.rsvp_show_qr !== 'false'; // default true
 
   return (
     <div className="space-y-4">
@@ -58,58 +58,100 @@ export function RsvpEditor({ values, onChange }: RsvpEditorProps) {
         </div>
       </div>
 
+      {/* Body text — editable in both modes */}
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          RSVP Message
+        </label>
+        <textarea
+          placeholder="Please respond by 1st May 2027"
+          rows={3}
+          maxLength={200}
+          value={(values.rsvp_date as string) || ''}
+          onChange={(e) => {
+            const text = e.target.value;
+            const lines = text.split('\n');
+            if (lines.length > 3) return; // hard limit: 3 lines
+            updateField('rsvp_date', text);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              const text = (values.rsvp_date as string) || '';
+              if (text.split('\n').length >= 3) e.preventDefault();
+            }
+          }}
+          className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm"
+        />
+        <p className="text-xs text-gray-400 mt-0.5">
+          Up to 3 lines — e.g. respond-by date, dietary info, song requests
+        </p>
+      </div>
+
       {/* Online mode */}
       {mode === 'online' && (
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            RSVP URL
+        <>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              RSVP URL
+            </label>
+            <input
+              type="url"
+              placeholder="https://example.com/rsvp"
+              value={rsvpUrl}
+              onChange={(e) => updateField('rsvp_url', e.target.value)}
+              onBlur={() => setUrlTouched(true)}
+              className={`w-full rounded border px-2 py-1.5 text-sm ${
+                showUrlError ? 'border-red-400' : 'border-gray-300'
+              }`}
+            />
+            {showUrlError && (
+              <p className="text-xs text-red-500 mt-1">
+                Please enter a valid RSVP link
+              </p>
+            )}
+          </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showQrCode}
+              onChange={() => {
+                onChange({ ...values, rsvp_show_qr: showQrCode ? 'false' : 'true' });
+              }}
+              className="rounded border-gray-300"
+            />
+            Show QR code
           </label>
-          <input
-            type="url"
-            placeholder="https://example.com/rsvp"
-            value={rsvpUrl}
-            onChange={(e) => updateField('rsvp_url', e.target.value)}
-            onBlur={() => setUrlTouched(true)}
-            className={`w-full rounded border px-2 py-1.5 text-sm ${
-              showUrlError ? 'border-red-400' : 'border-gray-300'
-            }`}
-          />
-          {showUrlError && (
-            <p className="text-xs text-red-500 mt-1">
-              Please enter a valid RSVP link
-            </p>
-          )}
-        </div>
+        </>
       )}
 
       {/* Postcard mode */}
       {mode === 'postcard' && (
         <>
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-gray-700">
-              Reply Options
-            </label>
-            {Array.from({ length: RSVP_CONFIG.postcard.maxOptions }, (_, i) => (
+            <p className="text-xs text-gray-500">
+              Tick-box options are pre-set: &ldquo;Would love to attend&rdquo; and &ldquo;Declines with regret&rdquo;
+            </p>
+
+            <label className="flex items-center gap-2 text-sm">
               <input
-                key={i}
-                type="text"
-                placeholder={
-                  i === 0
-                    ? 'Accepts with pleasure'
-                    : i === 1
-                      ? 'Declines with regret'
-                      : `Option ${i + 1} (optional)`
-                }
-                value={(values[`rsvp_option_${i}`] as string) || ''}
-                onChange={(e) => updateField(`rsvp_option_${i}`, e.target.value)}
-                className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm"
+                type="checkbox"
+                checked={values.rsvp_show_song_request === 'true'}
+                onChange={() => toggleField('rsvp_show_song_request')}
+                className="rounded border-gray-300"
               />
-            ))}
-            {!hasAnyOption && (
-              <p className="text-xs text-amber-600">
-                Add at least one RSVP option
-              </p>
-            )}
+              Song request line
+            </label>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={values.rsvp_show_dietary_reqs === 'true'}
+                onChange={() => toggleField('rsvp_show_dietary_reqs')}
+                className="rounded border-gray-300"
+              />
+              Dietary requirements line
+            </label>
           </div>
 
           <div>
@@ -117,7 +159,7 @@ export function RsvpEditor({ values, onChange }: RsvpEditorProps) {
               Return Address
             </label>
             <textarea
-              placeholder="Mr & Mrs Smith&#10;123 Garden Lane&#10;Cotswolds, GL7 1AB"
+              placeholder={"Mr & Mrs Smith\n123 Garden Lane\nCotswolds, GL7 1AB"}
               rows={3}
               value={(values.rsvp_return_address as string) || ''}
               onChange={(e) => updateField('rsvp_return_address', e.target.value)}

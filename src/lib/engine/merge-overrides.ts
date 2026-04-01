@@ -23,6 +23,7 @@ import type {
   DPIFieldOverride,
   DPIZoneOverride,
   DPIPlacedAsset,
+  DPICustomField,
   ProductTemplate,
   GlobalColourSwatch,
   EffectiveFieldDefinition,
@@ -31,6 +32,9 @@ import type {
   EffectiveAccentRule,
   EffectiveTemplateState,
   ProductTemplateSpec,
+  RepeaterItem,
+  RepeaterData,
+  RepeaterStyleOverrides,
 } from '../types/schema';
 
 // =============================================================================
@@ -125,7 +129,338 @@ function mergeOneField(
     stroke_weight_px: pick(override?.stroke_weight_px, base.stroke_weight_px) ?? 0,
     display_format: pick(override?.display_format, base.display_format),
     is_hidden: override?.is_hidden ?? base.is_hidden ?? false,
+    is_removed: override?.is_removed ?? false,
+    panel_key: base.panel_key ?? null,
   };
+}
+
+// =============================================================================
+// CUSTOM FIELD EXPANSION
+// =============================================================================
+
+/** Default fallback preset for custom fields when no preset is assigned.
+ *  Matches the global concertina body style: Montserrat 7.5pt, all caps, 0.1em spacing. */
+const CUSTOM_FIELD_FALLBACK_PRESET: TypographyPresetSnapshot = {
+  id: '_custom_fallback',
+  name: 'Custom Field Default',
+  font_family: 'Montserrat',
+  font_weight: 400,
+  font_style: 'normal',
+  font_size_pt: 7.5,
+  line_height_ratio: 1.4,
+  letter_spacing_em: 0.1,
+  text_transform: 'uppercase',
+  text_align: 'center',
+  color_hex: '#2d2926',
+};
+
+const REPEATER_HEADER_FALLBACK: TypographyPresetSnapshot = {
+  id: '_repeater_header_fallback',
+  name: 'Repeater Header',
+  font_family: 'Montserrat',
+  font_weight: 600,
+  font_style: 'normal',
+  font_size_pt: 7.5,
+  line_height_ratio: 1.3,
+  letter_spacing_em: 0.08,
+  text_transform: 'uppercase',
+  text_align: 'center',
+  color_hex: '#2d2926',
+};
+
+const REPEATER_BODY_FALLBACK: TypographyPresetSnapshot = {
+  id: '_repeater_body_fallback',
+  name: 'Repeater Body',
+  font_family: 'Montserrat',
+  font_weight: 400,
+  font_style: 'normal',
+  font_size_pt: 7,
+  line_height_ratio: 1.4,
+  letter_spacing_em: -0.04,
+  text_transform: 'none',
+  text_align: 'center',
+  color_hex: '#2d2926',
+};
+
+/** Apply inline style overrides on top of a resolved typography preset */
+function applyStyleOverrides(
+  base: TypographyPresetSnapshot,
+  overrides?: RepeaterStyleOverrides,
+): TypographyPresetSnapshot {
+  if (!overrides) return base;
+  return {
+    ...base,
+    font_size_pt: overrides.fontSizePt ?? base.font_size_pt,
+    letter_spacing_em: overrides.letterSpacingEm ?? base.letter_spacing_em,
+    line_height_ratio: overrides.lineHeightRatio ?? base.line_height_ratio,
+    text_transform: (overrides.textTransform as TypographyPresetSnapshot['text_transform']) ?? base.text_transform,
+  };
+}
+
+/**
+ * Converts DPI custom fields into EffectiveFieldDefinition entries.
+ *
+ * - short_text → single 'text' field
+ * - long_text → single 'textarea' field
+ * - repeater → expands into pairs of text fields ({key}_header_N, {key}_body_N)
+ *
+ * Sort orders are offset by 1000 to place custom fields after template fields.
+ */
+export function expandCustomFields(
+  customFields: DPICustomField[],
+  presets: Map<string, TypographyPreset>,
+): EffectiveFieldDefinition[] {
+  const result: EffectiveFieldDefinition[] = [];
+
+  for (const cf of customFields) {
+    const baseSort = 1000 + cf.sort_order * 100;
+
+    const cfSection = cf.section ?? 'custom';
+
+    if (cf.field_type === 'short_text' || cf.field_type === 'long_text') {
+      const typo = cf.typography_preset_id
+        ? resolvePreset(cf.typography_preset_id, presets)
+        : { ...CUSTOM_FIELD_FALLBACK_PRESET };
+      if (cf.max_font_size_pt) typo.font_size_pt = cf.max_font_size_pt;
+      if (cf.letter_spacing_em != null) typo.letter_spacing_em = cf.letter_spacing_em;
+      if (cf.text_transform) typo.text_transform = cf.text_transform as 'none' | 'uppercase' | 'lowercase';
+
+      result.push({
+        field_key: cf.field_key,
+        label: cf.label,
+        side: 'front',
+        section: cfSection,
+        field_type: cf.field_type === 'short_text' ? 'text' : 'textarea',
+        placeholder: cf.placeholder,
+        default_value: cf.default_value,
+        max_characters: null,
+        max_lines: cf.field_type === 'long_text' ? 6 : null,
+        is_required: false,
+        sort_order: baseSort,
+        typography: typo,
+        y_position_mm: 120,
+        x_center_mm: null,
+        width_pct: cf.width_pct,
+        is_accent_colored: cf.is_accent_colored,
+        connector_is_accent_colored: false,
+        min_font_size_pt: null,
+        max_font_size_pt: cf.max_font_size_pt,
+        names_connector: null,
+        connector_typography: null,
+        connector_font_size_pt: null,
+        names_line_spacing_mm: null,
+        names_on_one_line: false,
+        stroke_weight_px: cf.stroke_weight_px || 0.4,
+        display_format: null,
+        is_hidden: false,
+        is_removed: false,
+      });
+    } else if (cf.field_type === 'names') {
+      const typo = cf.typography_preset_id
+        ? resolvePreset(cf.typography_preset_id, presets)
+        : { ...CUSTOM_FIELD_FALLBACK_PRESET };
+      if (cf.max_font_size_pt) typo.font_size_pt = cf.max_font_size_pt;
+      if (cf.letter_spacing_em != null) typo.letter_spacing_em = cf.letter_spacing_em;
+      if (cf.text_transform) typo.text_transform = cf.text_transform as 'none' | 'uppercase' | 'lowercase';
+
+      const connTypo = cf.connector_preset_id
+        ? resolvePreset(cf.connector_preset_id, presets)
+        : null;
+
+      result.push({
+        field_key: cf.field_key,
+        label: cf.label,
+        side: 'front',
+        section: cfSection,
+        field_type: 'paired_names',
+        placeholder: null,
+        default_value: cf.default_value,
+        max_characters: 30,
+        max_lines: null,
+        is_required: false,
+        sort_order: baseSort,
+        typography: typo,
+        y_position_mm: 120,
+        x_center_mm: null,
+        width_pct: cf.width_pct,
+        is_accent_colored: cf.is_accent_colored,
+        connector_is_accent_colored: cf.connector_is_accent_colored ?? false,
+        min_font_size_pt: null,
+        max_font_size_pt: cf.max_font_size_pt,
+        names_connector: cf.names_connector ?? '&',
+        connector_typography: connTypo,
+        connector_font_size_pt: null,
+        names_line_spacing_mm: cf.names_line_spacing_mm ?? 4.6,
+        names_on_one_line: cf.names_on_one_line ?? false,
+        stroke_weight_px: cf.stroke_weight_px || 0.4,
+        display_format: null,
+        is_hidden: false,
+        is_removed: false,
+      });
+    } else if (cf.field_type === 'repeater') {
+      // Parse default_value: supports both legacy array and new object format
+      let items: RepeaterItem[] = [];
+      let repeaterData: RepeaterData | null = null;
+      try {
+        const parsed = cf.default_value ? JSON.parse(cf.default_value) : [];
+        if (Array.isArray(parsed)) {
+          items = parsed; // legacy format: [{header, body}, ...]
+        } else {
+          repeaterData = parsed as RepeaterData;
+          items = repeaterData.items ?? [];
+        }
+      } catch { /* empty */ }
+
+      const headerStyle = repeaterData?.headerStyle;
+      const bodyStyle = repeaterData?.bodyStyle;
+
+      // Resolve base typography from preset, then apply inline overrides
+      const headerTypoBase = cf.repeater_header_preset_id
+        ? resolvePreset(cf.repeater_header_preset_id, presets)
+        : { ...REPEATER_HEADER_FALLBACK };
+      const headerTypo = applyStyleOverrides(headerTypoBase, headerStyle);
+
+      const bodyTypoBase = cf.repeater_body_preset_id
+        ? resolvePreset(cf.repeater_body_preset_id, presets)
+        : { ...REPEATER_BODY_FALLBACK };
+      const bodyTypo = applyStyleOverrides(bodyTypoBase, bodyStyle);
+
+      // Cap repeater items at 3 — always render as columns (1/2/3)
+      const clampedItems = items.slice(0, 3);
+      const itemCount = clampedItems.length;
+      const colsPerRow = itemCount; // 1→1col, 2→2col, 3→3col
+      const colGapPct = 3; // gap between columns as percentage
+      const itemWidthPct = colsPerRow === 1
+        ? cf.width_pct
+        : Math.round((cf.width_pct - colGapPct * (colsPerRow - 1)) / colsPerRow);
+
+      // Centre-align text in all column configurations
+      const headerTextAlign = 'center' as const;
+      const bodyTextAlign = 'center' as const;
+
+      // Header accent colour: always true for repeater headers (accent by default)
+      const headerAccent = headerStyle?.isAccentColored !== undefined
+        ? headerStyle.isAccentColored
+        : true;
+
+      // Each repeater uses a unique Y base so fields from different repeaters don't merge
+      const repeaterYBase = 120 + cf.sort_order * 30;
+
+      clampedItems.forEach((item, idx) => {
+        // All items in a single row of columns (no 2×2 grid)
+        const headerY = repeaterYBase;
+        const bodyY = headerY + 1;
+        const pairBase = baseSort;
+        const headerSortOffset = idx;
+        const bodySortOffset = colsPerRow + idx;
+
+        // Header entry
+        result.push({
+          field_key: `${cf.field_key}_header_${idx}`,
+          label: `${cf.label} — Item ${idx + 1} Header`,
+          side: 'front',
+          section: cfSection,
+          field_type: 'text',
+          placeholder: item.header || 'Heading',
+          default_value: item.header,
+          max_characters: colsPerRow >= 2 ? 30 : 50,
+          max_lines: null,
+          is_required: false,
+          sort_order: pairBase + headerSortOffset,
+          typography: { ...headerTypo, text_align: headerTextAlign },
+          y_position_mm: headerY,
+          x_center_mm: null,
+          width_pct: itemWidthPct,
+          is_accent_colored: headerAccent,
+          connector_is_accent_colored: false,
+          min_font_size_pt: null,
+          max_font_size_pt: headerTypo.font_size_pt,
+          names_connector: null,
+          connector_typography: null,
+          connector_font_size_pt: null,
+          names_line_spacing_mm: null,
+          names_on_one_line: false,
+          stroke_weight_px: headerStyle?.strokeWeightPx ?? 0.3,
+          display_format: null,
+          is_hidden: false,
+          is_removed: false,
+        });
+
+        // Body entry — min_font_size_pt = max to prevent auto-shrinking (wraps instead)
+        const bodyFontPt = bodyTypo.font_size_pt;
+        result.push({
+          field_key: `${cf.field_key}_body_${idx}`,
+          label: `${cf.label} — Item ${idx + 1} Body`,
+          side: 'front',
+          section: cfSection,
+          field_type: 'textarea',
+          placeholder: item.body || 'Description text goes here',
+          default_value: item.body,
+          max_characters: colsPerRow >= 2 ? (colsPerRow === 3 ? 80 : 100) : 150,
+          max_lines: 8,
+          is_required: false,
+          sort_order: pairBase + bodySortOffset,
+          typography: { ...bodyTypo, text_align: bodyTextAlign },
+          y_position_mm: bodyY,
+          x_center_mm: null,
+          width_pct: itemWidthPct,
+          is_accent_colored: false,
+          connector_is_accent_colored: false,
+          min_font_size_pt: bodyFontPt,
+          max_font_size_pt: bodyFontPt,
+          names_connector: null,
+          connector_typography: null,
+          connector_font_size_pt: null,
+          names_line_spacing_mm: null,
+          names_on_one_line: false,
+          stroke_weight_px: bodyStyle?.strokeWeightPx ?? 0,
+          display_format: null,
+          is_hidden: false,
+          is_removed: false,
+        });
+      });
+    } else if (cf.field_type === 'date') {
+      const typo = cf.typography_preset_id
+        ? resolvePreset(cf.typography_preset_id, presets)
+        : { ...CUSTOM_FIELD_FALLBACK_PRESET };
+      if (cf.max_font_size_pt) typo.font_size_pt = cf.max_font_size_pt;
+      if (cf.letter_spacing_em != null) typo.letter_spacing_em = cf.letter_spacing_em;
+      if (cf.text_transform) typo.text_transform = cf.text_transform as 'none' | 'uppercase' | 'lowercase';
+
+      result.push({
+        field_key: cf.field_key,
+        label: cf.label,
+        side: 'front',
+        section: cfSection,
+        field_type: 'date',
+        placeholder: cf.placeholder,
+        default_value: cf.default_value,
+        max_characters: null,
+        max_lines: null,
+        is_required: false,
+        sort_order: baseSort,
+        typography: typo,
+        y_position_mm: 120,
+        x_center_mm: null,
+        width_pct: cf.width_pct,
+        is_accent_colored: cf.is_accent_colored,
+        connector_is_accent_colored: false,
+        min_font_size_pt: null,
+        max_font_size_pt: cf.max_font_size_pt,
+        names_connector: null,
+        connector_typography: null,
+        connector_font_size_pt: null,
+        names_line_spacing_mm: null,
+        names_on_one_line: false,
+        stroke_weight_px: cf.stroke_weight_px || 0.4,
+        display_format: cf.display_format ?? 'D MMMM YYYY',
+        is_hidden: false,
+        is_removed: false,
+      });
+    }
+  }
+
+  return result;
 }
 
 // =============================================================================
@@ -249,6 +584,8 @@ export interface BuildEffectiveStateInput {
   placedAssets: DPIPlacedAsset[];
   typographyPresets: TypographyPreset[];
   defaultAccentSwatch: GlobalColourSwatch | null;
+  /** Per-DPI custom fields (optional for backwards compatibility) */
+  customFields?: DPICustomField[];
 }
 
 /**
@@ -294,9 +631,12 @@ export function buildEffectiveTemplateState(
     presetSnapshots[preset.id] = toPresetSnapshot(preset);
   }
 
+  const templateFields = mergeFieldOverrides(input.baseFields, input.fieldOverrides, presetsMap);
+  const customFieldDefs = expandCustomFields(input.customFields ?? [], presetsMap);
+
   return {
     product_template: toProductTemplateSpec(input.productTemplate),
-    fields: mergeFieldOverrides(input.baseFields, input.fieldOverrides, presetsMap),
+    fields: [...templateFields, ...customFieldDefs],
     zones: mergeZoneOverrides(input.baseZones, input.zoneOverrides),
     assets: mergeAssetSlotPlacements(input.baseAssetSlots, input.placedAssets),
     accent_rules: resolveAccentRules(input.baseAccentRules),
@@ -425,5 +765,7 @@ function toProductTemplateSpec(pt: ProductTemplate): ProductTemplateSpec {
     bleed_mm: pt.bleed_mm,
     dpi: pt.dpi,
     orientation: pt.orientation,
+    fold_lines: pt.fold_lines ?? null,
+    two_sided: pt.two_sided ?? false,
   };
 }

@@ -37,6 +37,7 @@ export default async function ConcertinaConfigPage({
       zoneOverrides={data.zoneOverrides}
       swatches={data.swatches}
       cardFrontUrl={cardFrontUrl}
+      customFields={data.customFields}
     />
   );
 }

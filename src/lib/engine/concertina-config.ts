@@ -9,7 +9,7 @@
  * Only data structures + pure logic + deterministic rules.
  */
 
-import type { CustomerFieldValues } from '../types/schema';
+import type { CustomerFieldValues, ResolvedTimelineBlock, ResolvedTimelineItem, TypographyPresetSnapshot } from '../types/schema';
 
 // =============================================================================
 // CONSTANTS
@@ -158,6 +158,16 @@ export interface TimelineConfig {
     iconTitleGapMm: number;
     /** Gap between title bottom and time top in mm */
     titleTimeGapMm: number;
+    /** Length of vertical connector line from icon bottom to dot center in mm */
+    connectorLengthMm: number;
+    /** Radius of accent dots on the horizontal line in mm */
+    dotRadiusMm: number;
+    /** Thickness of horizontal timeline line in mm */
+    lineThicknessMm: number;
+    /** Gap from horizontal line to label text in mm */
+    lineToLabelGapMm: number;
+    /** How far the horizontal line extends past the outer dots in mm */
+    endCapExtendMm: number;
   };
   /** Outlier protection — prevents one long title from shrinking entire row */
   softCap: {
@@ -183,9 +193,9 @@ export interface TimelineConfig {
 
 export const TIMELINE_CONFIG: TimelineConfig = {
   minEvents: 3,
-  maxEvents: 8,
+  maxEvents: 9,
   iconSizeMm: 6,
-  baseTitlePt: 7.5,
+  baseTitlePt: 6.5,
   baseTimePt: 6.5,
   titleFloorPt: 5.5,
   timeFloorPt: 4.5,
@@ -209,6 +219,11 @@ export const TIMELINE_CONFIG: TimelineConfig = {
     topOffsetMm: -5,
     iconTitleGapMm: 1.8,
     titleTimeGapMm: 0.8,
+    connectorLengthMm: 2,
+    dotRadiusMm: 1.2,
+    lineThicknessMm: 0.3,
+    lineToLabelGapMm: 2,
+    endCapExtendMm: 3,
   },
   softCap: {
     targetPt: 6.0,
@@ -230,6 +245,8 @@ export const TIMELINE_CONFIG: TimelineConfig = {
 export type RsvpMode = 'postcard' | 'online';
 
 export interface RsvpTypographyRefs {
+  /** RSVP heading (accent coloured) */
+  titlePresetName: string;
   /** Label above QR / general RSVP body text */
   bodyPresetName: string;
   /** Tick-box option labels (postcard mode) */
@@ -239,22 +256,20 @@ export interface RsvpTypographyRefs {
 }
 
 export interface RsvpPostcardLayout {
-  /** Max tick-box options */
-  maxOptions: number;
-  /** Tick-box option left edge x in mm */
-  option_x_mm: number;
-  /** Tick-box option width in mm */
-  option_width_mm: number;
-  /** Vertical gap between options in mm */
-  option_gap_mm: number;
-  /** First option y offset from panel safe zone top in mm */
-  options_top_offset_mm: number;
-  /** Name line y offset from last option in mm */
-  name_line_gap_mm: number;
-  /** Return address width in mm (centred) */
-  return_address_width_mm: number;
-  /** Return address bottom offset from panel safe zone bottom in mm */
-  return_address_bottom_offset_mm: number;
+  /** Vertical divider x position (centre of card) */
+  divider_x_mm: number;
+  /** Left content area x start */
+  left_area_x_mm: number;
+  /** Left content area width */
+  left_area_width_mm: number;
+  /** Right content area x start */
+  right_area_x_mm: number;
+  /** Right content area width */
+  right_area_width_mm: number;
+  /** Gap between stacked elements in mm */
+  content_gap_mm: number;
+  /** Name line width (underline) */
+  name_line_width_mm: number;
   /** Stamp marker position (top-right inside safe zone) */
   stamp: {
     x_mm: number;
@@ -281,45 +296,35 @@ export interface RsvpConfig {
   online: {
     /** QR code size in mm (square) */
     qrSizeMm: number;
-    /** Gap between QR and RSVP text above in mm */
-    qrGapAboveMm: number;
-    /**
-     * QR placement relative to panel safe zone.
-     * y = safe_bottom - bottom_offset_mm - qrSizeMm
-     * x = centred within panel width
-     * Mirrors reverse-side QR placement behaviour.
-     */
-    placement: {
-      align: 'center';
-      bottom_offset_mm: number;
-    };
-    /** Label width in mm (centred above QR) */
-    label_width_mm: number;
+    /** Gap between stacked elements in mm */
+    content_gap_mm: number;
+    /** Content width in mm (centred) */
+    content_width_mm: number;
   };
 }
 
 export const RSVP_CONFIG: RsvpConfig = {
-  modes: ['postcard', 'online'] as const,
-  defaultMode: 'postcard',
+  modes: ['online', 'postcard'] as const,
+  defaultMode: 'online',
   typography: {
+    titlePresetName: 'Concertina RSVP Heading',
     bodyPresetName: 'Concertina RSVP Body',
     tickPresetName: 'Concertina RSVP Tick Label',
     returnAddressPresetName: 'Concertina Return Address',
   },
   postcard: {
-    maxOptions: 4,
-    option_x_mm: 30,           // left-aligned with margin
-    option_width_mm: 88,       // ~60% of 148mm
-    option_gap_mm: 4,
-    options_top_offset_mm: 15, // below RSVP heading (DB field at y=330)
-    name_line_gap_mm: 6,
-    return_address_width_mm: 100,
-    return_address_bottom_offset_mm: 5,
+    divider_x_mm: 82,          // shifted right — gives left side more room
+    left_area_x_mm: 10,        // left safe margin
+    left_area_width_mm: 66,    // 82 - 10 - 6 (gap from divider)
+    right_area_x_mm: 88,       // 82 + 6 (gap from divider)
+    right_area_width_mm: 50,   // 138 - 88
+    content_gap_mm: 3.5,
+    name_line_width_mm: 45,
     stamp: {
-      x_mm: 113,              // top-right: 10 (left margin) + 128 (safe width) - 25 (stamp) = 113
-      y_mm_offset: 5,         // 5mm from panel safe zone top
-      width_mm: 25,
-      height_mm: 25,
+      x_mm: 122,               // higher up + further right + smaller
+      y_mm_offset: 3,
+      width_mm: 18,
+      height_mm: 18,
     },
     perforation: {
       height_mm: 0.5,
@@ -327,12 +332,8 @@ export const RSVP_CONFIG: RsvpConfig = {
   },
   online: {
     qrSizeMm: 18,
-    qrGapAboveMm: 4,
-    placement: {
-      align: 'center' as const,
-      bottom_offset_mm: 3,
-    },
-    label_width_mm: 100,
+    content_gap_mm: 4,
+    content_width_mm: 100,
   },
 };
 
@@ -354,18 +355,59 @@ export interface TimelineIcon {
  * Icons are referenced by key in CustomerFieldValues as `timeline_icon_N`.
  */
 export const TIMELINE_ICONS: readonly TimelineIcon[] = [
-  { key: 'church', label: 'Church', category: 'ceremony' },
-  { key: 'rings', label: 'Rings', category: 'ceremony' },
-  { key: 'champagne', label: 'Champagne', category: 'drinks' },
-  { key: 'cocktail', label: 'Cocktail', category: 'drinks' },
-  { key: 'dinner', label: 'Dinner', category: 'food' },
-  { key: 'cake', label: 'Cake', category: 'food' },
-  { key: 'music', label: 'Music', category: 'entertainment' },
-  { key: 'dancing', label: 'Dancing', category: 'entertainment' },
-  { key: 'camera', label: 'Camera', category: 'other' },
-  { key: 'car', label: 'Car', category: 'other' },
-  { key: 'fireworks', label: 'Fireworks', category: 'other' },
-  { key: 'sparkler', label: 'Sparkler', category: 'other' },
+  // Ceremony
+  { key: 'Church-Ceremony', label: 'Church', category: 'ceremony' },
+  { key: 'Bell-Ceremony', label: 'Bell', category: 'ceremony' },
+  { key: 'Rings-Ceremony', label: 'Rings', category: 'ceremony' },
+  { key: 'CeremonyArch-Ceremony', label: 'Ceremony Arch', category: 'ceremony' },
+  { key: 'FloralArch-Ceremony', label: 'Floral Arch', category: 'ceremony' },
+  { key: 'Vows-Ceremony', label: 'Vows', category: 'ceremony' },
+  { key: 'Bible-ReligiousCeremony', label: 'Bible', category: 'ceremony' },
+  { key: 'Dove-Ceremony', label: 'Dove', category: 'ceremony' },
+  // Drinks
+  { key: 'ChampagneToast-Reception', label: 'Champagne', category: 'drinks' },
+  { key: 'ChampagneBottle-Reception', label: 'Champagne Bottle', category: 'drinks' },
+  { key: 'Cocktail-Bar', label: 'Cocktail', category: 'drinks' },
+  { key: 'CocktailGlass-CocktailHour', label: 'Cocktail Glass', category: 'drinks' },
+  { key: 'Martini-CocktailHour', label: 'Martini', category: 'drinks' },
+  { key: 'BeerBottle-Bar', label: 'Beer', category: 'drinks' },
+  { key: 'TropicalDrink-Bar', label: 'Tropical Drink', category: 'drinks' },
+  { key: 'CoffeeCup-Brunch', label: 'Coffee', category: 'drinks' },
+  // Food
+  { key: 'PlaceSetting-Dinner', label: 'Dinner', category: 'food' },
+  { key: 'TieredCake-Reception', label: 'Cake', category: 'food' },
+  { key: 'WeddingCake-Reception', label: 'Wedding Cake', category: 'food' },
+  { key: 'CakeSlice-Reception', label: 'Cake Slice', category: 'food' },
+  { key: 'Canape-CocktailHour', label: 'Canapé', category: 'food' },
+  { key: 'BuffetDomes-Catering', label: 'Buffet', category: 'food' },
+  { key: 'BBQGrill-CasualDining', label: 'BBQ', category: 'food' },
+  { key: 'Pizza-LateNightFood', label: 'Pizza', category: 'food' },
+  // Entertainment
+  { key: 'CoupleDancing-FirstDance', label: 'First Dance', category: 'entertainment' },
+  { key: 'Dancing-Party', label: 'Dancing', category: 'entertainment' },
+  { key: 'MusicNotes-Entertainment', label: 'Music', category: 'entertainment' },
+  { key: 'Guitar-LiveMusic', label: 'Guitar', category: 'entertainment' },
+  { key: 'Saxophone-Music', label: 'Saxophone', category: 'entertainment' },
+  { key: 'DrumKit-Band', label: 'Drums', category: 'entertainment' },
+  { key: 'Microphone-Speeches', label: 'Speeches', category: 'entertainment' },
+  { key: 'PartyPopper-Celebration', label: 'Party', category: 'entertainment' },
+  { key: 'KaraokeMic-Entertainment', label: 'Karaoke', category: 'entertainment' },
+  // Transport & Exit
+  { key: 'Car-Transportation', label: 'Car', category: 'other' },
+  { key: 'WeddingCar-Exit', label: 'Wedding Car', category: 'other' },
+  { key: 'Carriage-Exit', label: 'Carriage', category: 'other' },
+  { key: 'Taxi-Transportation', label: 'Taxi', category: 'other' },
+  { key: 'Bus-GuestTransport', label: 'Bus', category: 'other' },
+  { key: 'Airplane-Honeymoon', label: 'Airplane', category: 'other' },
+  // Other
+  { key: 'Fireworks-SendOff', label: 'Fireworks', category: 'other' },
+  { key: 'Sparklers-SendOff', label: 'Sparklers', category: 'other' },
+  { key: 'Camera-Photography', label: 'Camera', category: 'other' },
+  { key: 'Heart-Love', label: 'Heart', category: 'other' },
+  { key: 'Bouquet-Florals', label: 'Bouquet', category: 'other' },
+  { key: 'MoonStars-Evening', label: 'Moon & Stars', category: 'other' },
+  { key: 'LocationPin-Venue', label: 'Location', category: 'other' },
+  { key: 'GiftBox-Registry', label: 'Gift', category: 'other' },
 ] as const;
 
 // =============================================================================
@@ -459,34 +501,36 @@ export interface RsvpState {
   mode: RsvpMode;
   /** Online mode: RSVP URL */
   url: string;
-  /** Postcard mode: tick-box option labels */
-  options: string[];
+  /** Online mode: show QR code (default true) */
+  showQrCode: boolean;
+  /** Postcard mode: show "Song request" line */
+  showSongRequest: boolean;
+  /** Postcard mode: show "Dietary requirements" line */
+  showDietaryReqs: boolean;
   /** Postcard mode: return address */
   returnAddress: string;
 }
 
 /**
  * Parse RSVP state from flat CustomerFieldValues.
- * Keys: rsvp_mode, rsvp_url, rsvp_option_N, rsvp_return_address.
+ * Keys: rsvp_mode, rsvp_url, rsvp_show_qr, rsvp_show_song_request,
+ *       rsvp_show_dietary_reqs, rsvp_return_address.
  */
 export function parseRsvpState(values: CustomerFieldValues): RsvpState {
   const rawMode = values['rsvp_mode'];
-  const mode: RsvpMode = rawMode === 'online' ? 'online' : 'postcard';
+  const mode: RsvpMode = rawMode === 'postcard' ? 'postcard' : 'online';
 
   const rawUrl = values['rsvp_url'];
   const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
 
-  const options: string[] = [];
-  for (let i = 0; i < RSVP_CONFIG.postcard.maxOptions; i++) {
-    const opt = values[`rsvp_option_${i}`];
-    if (typeof opt !== 'string') break;
-    options.push(opt.trim());
-  }
+  const showQrCode = values['rsvp_show_qr'] !== 'false'; // default true
+  const showSongRequest = values['rsvp_show_song_request'] === 'true';
+  const showDietaryReqs = values['rsvp_show_dietary_reqs'] === 'true';
 
   const rawAddr = values['rsvp_return_address'];
   const returnAddress = typeof rawAddr === 'string' ? rawAddr.trim() : '';
 
-  return { mode, url, options, returnAddress };
+  return { mode, url, showQrCode, showSongRequest, showDietaryReqs, returnAddress };
 }
 
 /**
@@ -495,12 +539,12 @@ export function parseRsvpState(values: CustomerFieldValues): RsvpState {
 export function rsvpStateToValues(state: RsvpState): CustomerFieldValues {
   const values: CustomerFieldValues = {};
   values['rsvp_mode'] = state.mode;
-  if (state.mode === 'online' && state.url) {
+  if (state.url) {
     values['rsvp_url'] = state.url;
   }
-  state.options.forEach((opt, i) => {
-    values[`rsvp_option_${i}`] = opt;
-  });
+  values['rsvp_show_qr'] = state.showQrCode ? 'true' : 'false';
+  values['rsvp_show_song_request'] = state.showSongRequest ? 'true' : 'false';
+  values['rsvp_show_dietary_reqs'] = state.showDietaryReqs ? 'true' : 'false';
   if (state.returnAddress) {
     values['rsvp_return_address'] = state.returnAddress;
   }
@@ -514,15 +558,19 @@ export function rsvpStateToValues(state: RsvpState): CustomerFieldValues {
 /**
  * Estimate a field's rendered height in mm.
  *
- * Formula: font_size_pt × PT_TO_MM × line_height_ratio × line_count × 1.1
- * The 1.1 factor adds 10% padding for descenders and letter spacing variance.
+ * All lines except the last use the full line-height (font × ratio).
+ * The last line uses just the font height (no trailing leading) so that
+ * the gap to the next field stays visually constant regardless of font size.
  */
 export function estimateFieldHeightMm(
   fontSizePt: number,
   lineHeightRatio: number,
   lineCount: number,
 ): number {
-  return fontSizePt * PT_TO_MM * lineHeightRatio * lineCount * 1.1;
+  if (lineCount <= 0) return 0;
+  const fullLineH = fontSizePt * PT_TO_MM * lineHeightRatio;
+  const lastLineH = fontSizePt * PT_TO_MM; // just the glyph height — no trailing leading
+  return fullLineH * (lineCount - 1) + lastLineH;
 }
 
 /**
@@ -820,6 +868,176 @@ export function resolveTimelineLayout(
     scaleFactor: finalScaleFactor,
     truncated,
     dividerYMm,
+  };
+}
+
+// =============================================================================
+// COMPUTE TIMELINE BLOCK — new v2 output format
+// =============================================================================
+
+export interface ComputeTimelineBlockOptions {
+  config: TimelineConfig;
+  titlePreset: TypographyPresetSnapshot;
+  timePreset: TypographyPresetSnapshot;
+  accentHex: string;
+  cardWidthMm: number;
+  /** Panel 3 safe zone boundaries for vertical centering */
+  panelSafeTopMm: number;
+  panelSafeBottomMm: number;
+  /** Y of first guest info field — timeline centres in space above this */
+  guestInfoTopMm: number | null;
+  /** When set, place icon top at this Y instead of self-centering */
+  anchorYMm?: number;
+}
+
+/**
+ * Estimate whether a label needs to wrap to 2 lines at the given font size.
+ * Returns true if estimated width exceeds available cell width.
+ */
+function labelNeedsWrap(label: string, fontPt: number, trackingEm: number, cellWidthMm: number, buffer: number): boolean {
+  const cw = charWidthMm(fontPt, trackingEm, buffer);
+  return label.length * cw > cellWidthMm;
+}
+
+/**
+ * Compute a ResolvedTimelineBlock from parsed events.
+ *
+ * Rules:
+ * - NO text truncation ever — labels wrap to 2 lines if needed
+ * - Timeline block vertically centres in available space above guest info
+ * - Horizontal padding keeps items from hugging edges
+ * - Spacing is tight and visually balanced
+ */
+export function computeTimelineBlock(
+  events: TimelineEvent[],
+  opts: ComputeTimelineBlockOptions,
+): ResolvedTimelineBlock {
+  const { config, titlePreset, timePreset, accentHex, cardWidthMm } = opts;
+  const guestInfoTopMm = opts.guestInfoTopMm ?? opts.panelSafeBottomMm;
+
+  // ── Horizontal cell distribution with padding ─────────────────────────
+  const horizontalPadding = 8; // mm each side — keeps items from hugging edges
+  const availableWidthMm = cardWidthMm - horizontalPadding * 2;
+  const cellWidthMm = round2(availableWidthMm / events.length);
+  const cellPaddingMm = 1.5; // tighter internal cell padding
+  const textAreaMm = round2(cellWidthMm - cellPaddingMm * 2);
+
+  // ── Typography — fixed sizes, wrap if needed (NEVER truncate) ────────
+  const titles = events.map((e) => e.title);
+  const trackingEm = config.baseTitleTrackingEm;
+  const globalTitlePt = config.baseTitlePt;   // always 7.5pt
+  const globalTimePt = config.baseTimePt;     // always 6.5pt
+
+  // Determine which labels need wrapping (NEVER truncate or scale)
+  const wrappedFlags = titles.map((t) =>
+    labelNeedsWrap(t, globalTitlePt, trackingEm, textAreaMm, config.widthBufferMultiplier),
+  );
+  const anyWrapped = wrappedFlags.some(Boolean);
+  const labelLineCount = anyWrapped ? 2 : 1;
+
+  // ── Vertical geometry (relative offsets first, then centre) ───────────
+  const vl = config.verticalLayout;
+  const iconSizeMm = round2(config.iconSizeMm * 2.55); // 3x larger icons (~15mm)
+  const connectorLen = 2.5;    // more space icon → line
+  const dotRadius = 1.0;       // accent dots
+  const lineToLabelGap = 2.5;  // more space line → label
+  const labelTimGap = 0.5;     // compact label/time spacing
+
+  // Compute block height (relative)
+  const titleHeightMm = estimateFieldHeightMm(globalTitlePt, config.lineHeight, labelLineCount);
+  const timeHeightMm = estimateFieldHeightMm(globalTimePt, config.lineHeight, 1);
+
+  const blockHeight = round2(
+    iconSizeMm +
+    connectorLen + dotRadius +   // icon → dot centre
+    dotRadius + lineToLabelGap + // dot centre → label
+    titleHeightMm +
+    labelTimGap +
+    timeHeightMm,
+  );
+
+  // ── Vertical positioning ─────────────────────────────────────────────
+  const divCfg = config.divider;
+  let iconYMm: number;
+
+  if (opts.anchorYMm != null) {
+    // Externally positioned — resolver handles centering
+    iconYMm = round2(opts.anchorYMm);
+  } else {
+    // Self-centering — centre timeline in space above guest info
+    const availableVertical = guestInfoTopMm - opts.panelSafeTopMm;
+    const totalWithDivider = blockHeight + divCfg.gapAboveMm + divCfg.heightMm;
+    const verticalOffset = round2(Math.max(0, (availableVertical - totalWithDivider) / 2));
+    iconYMm = round2(opts.panelSafeTopMm + verticalOffset);
+  }
+
+  // Compute absolute positions from icon Y
+  const iconBottomMm = round2(iconYMm + iconSizeMm);
+  const lineYMm = round2(iconBottomMm + connectorLen + dotRadius);
+  const labelYMm = round2(lineYMm + dotRadius + lineToLabelGap);
+  const timeYMm = round2(labelYMm + titleHeightMm + labelTimGap);
+
+  // ── Build items with centerXMm ────────────────────────────────────────
+  const items: ResolvedTimelineItem[] = events.map((event, i) => {
+    const cellStartX = round2(horizontalPadding + i * cellWidthMm);
+    const centerXMm = round2(cellStartX + cellWidthMm / 2);
+    // Resolve icon key → /icons/{key}.png path (pass through URLs as-is)
+    const iconUrl = event.icon.startsWith('http') || event.icon.startsWith('/')
+      ? event.icon
+      : event.icon ? `/icons/${event.icon}.png` : '';
+    return {
+      index: i,
+      label: titles[i],
+      time: event.time,
+      icon: iconUrl,
+      centerXMm,
+      wrapped: wrappedFlags[i],
+    };
+  });
+
+  // ── Horizontal line end positions ─────────────────────────────────────
+  const firstCenterX = items[0].centerXMm;
+  const lastCenterX = items[items.length - 1].centerXMm;
+  const endCapExtend = 3;
+  const lineLeftMm = round2(firstCenterX - endCapExtend);
+  const lineRightMm = round2(lastCenterX + endCapExtend);
+
+  // ── Divider ───────────────────────────────────────────────────────────
+  const timelineBottomMm = round2(timeYMm + timeHeightMm);
+  const dividerYMm = round2(timelineBottomMm + divCfg.gapAboveMm);
+  const divWidthMm = round2(cardWidthMm * divCfg.widthFraction);
+  const dividerXMm = round2((cardWidthMm - divWidthMm) / 2);
+
+  return {
+    items,
+    iconYMm,
+    iconSizeMm,
+    lineYMm,
+    lineLeftMm,
+    lineRightMm,
+    dotRadiusMm: dotRadius,
+    labelYMm,
+    timeYMm,
+    cellWidthMm,
+    labelLineCount,
+    labelFontSizePt: globalTitlePt,
+    timeFontSizePt: globalTimePt,
+    labelTrackingEm: trackingEm,
+    labelFontFamily: titlePreset.font_family,
+    labelFontWeight: titlePreset.font_weight,
+    timeFontFamily: timePreset.font_family,
+    timeFontWeight: timePreset.font_weight,
+    accentHex,
+    textColorHex: '#1a1a1a',            // always black
+    lineColorHex: 'rgba(0,0,0,0.25)',   // darker, bolder line
+    dividerYMm,
+    dividerWidthMm: divWidthMm,
+    dividerXMm,
+    dividerOpacity: round2(divCfg.opacity * 0.6), // softer divider
+    contentHeightMm: round2(blockHeight),
+    totalHeightMm: round2(dividerYMm + divCfg.heightMm - iconYMm),
+    scaled: false,
+    visible: true,
   };
 }
 

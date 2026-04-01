@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { loadDesignConfigData } from '@/lib/data/load-design-config';
 import { DesignConfigClient } from './design-config-client';
 
@@ -12,6 +12,11 @@ export default async function DesignConfigPage({
   // Uses service role — can load draft/unpublished DPIs
   const data = await loadDesignConfigData(slug);
   if (!data) notFound();
+
+  // Concertina designs have their own config page
+  if (data.productTypeSlug === 'concertina-invitation') {
+    redirect(`/admin/concertinas/${slug}`);
+  }
 
   // Find the background placed asset
   const backgroundAsset = data.placedAssets.find((a) =>
@@ -43,6 +48,7 @@ export default async function DesignConfigPage({
       cardFrontUrl={cardFrontUrl}
       thumbnailUrl={thumbnailUrl}
       assetWarnings={assetWarnings}
+      customFields={data.customFields}
     />
   );
 }

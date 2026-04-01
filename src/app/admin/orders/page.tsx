@@ -6,8 +6,8 @@ export default async function AdminOrdersPage() {
   const orders = await loadOrdersList();
 
   return (
-    <div className="min-h-screen">
-      <main className="max-w-5xl mx-auto px-4 py-6">
+    <div className="bg-neutral-50">
+      <main className="max-w-5xl mx-auto px-6 py-6">
         <h1 className="text-xl font-medium tracking-tight mb-6">Orders</h1>
 
         {orders.length === 0 ? (

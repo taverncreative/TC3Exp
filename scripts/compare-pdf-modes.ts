@@ -163,6 +163,7 @@ const FIELDS: EffectiveFieldDefinition[] = [
     stroke_weight_px: 0,
     display_format: null,
     is_hidden: false,
+    is_removed: false,
   },
   {
     field_key: 'event_date',
@@ -192,6 +193,7 @@ const FIELDS: EffectiveFieldDefinition[] = [
     stroke_weight_px: 0,
     display_format: 'D MMMM YYYY',
     is_hidden: false,
+    is_removed: false,
   },
   {
     field_key: 'venue_name',
@@ -221,6 +223,7 @@ const FIELDS: EffectiveFieldDefinition[] = [
     stroke_weight_px: 0,
     display_format: null,
     is_hidden: false,
+    is_removed: false,
   },
   {
     field_key: 'venue_address',
@@ -250,6 +253,7 @@ const FIELDS: EffectiveFieldDefinition[] = [
     stroke_weight_px: 0,
     display_format: null,
     is_hidden: false,
+    is_removed: false,
   },
   {
     field_key: 'rsvp_text',
@@ -279,6 +283,7 @@ const FIELDS: EffectiveFieldDefinition[] = [
     stroke_weight_px: 0,
     display_format: null,
     is_hidden: false,
+    is_removed: false,
   },
 ];
 

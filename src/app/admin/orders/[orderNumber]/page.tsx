@@ -39,8 +39,8 @@ export default async function AdminOrderPage({
   const dpiNameMap = new Map((dpis ?? []).map((d: { id: string; name: string }) => [d.id, d.name]));
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+    <div className="bg-neutral-50">
+      <main className="max-w-4xl mx-auto px-6 py-6 space-y-6">
         {/* Order info */}
         <div className="bg-white rounded-lg border border-neutral-200 p-4 space-y-2">
           <div className="flex justify-between items-center">

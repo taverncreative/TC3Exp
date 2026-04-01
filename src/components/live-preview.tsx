@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { autoFitFontSize, PT_TO_MM } from '@/lib/engine/auto-fit';
+import { autoFitFontSizeSync, PT_TO_MM } from '@/lib/engine/auto-fit';
 import { AssetLayer, fontSizeCqi, typoStyles } from './preview-shared';
 import type {
   EffectiveFieldDefinition,
@@ -280,7 +280,7 @@ function TextField({
         style={{
           ...typoStyles(typo, fontSize, color, sw),
           whiteSpace: field.field_type === 'textarea' ? 'pre-line' : 'nowrap',
-          overflow: 'hidden',
+          overflow: 'visible',
           overflowWrap: 'break-word',
         }}
       >
@@ -329,16 +329,19 @@ function PairedNamesField({
   const sw = field.stroke_weight_px;
 
   // Auto-fit: use the longer name to determine the shared scale
+  // Cap shrink at 20% — beyond that, CSS word-wrap handles overflow
   const longerName = name1.length >= name2.length ? name1 : name2;
-  const fittedNamePt = autoFitFontSize(
+  const targetNamePt = field.max_font_size_pt ?? nameTypo.font_size_pt;
+  const rawFittedNamePt = autoFitFontSizeSync(
     longerName,
     nameTypo.font_size_pt,
-    field.max_font_size_pt, // font size override (single target)
-    null, // unused
+    field.max_font_size_pt,
+    null,
     field.width_pct,
     cardWidth,
     nameTypo,
   );
+  const fittedNamePt = Math.max(rawFittedNamePt, targetNamePt * 0.8);
   const nameFontSize = fontSizeCqi(fittedNamePt, cardWidth);
 
   // Connector font size: use explicit override if set, otherwise scale proportionally
@@ -365,11 +368,12 @@ function PairedNamesField({
     >
       <div className="flex flex-col items-center">
         <span
-          className="block w-full"
+          className={`block ${value?.names_on_two_lines ? '' : 'w-full'}`}
           style={{
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
-            whiteSpace: 'nowrap',
             overflow: 'visible',
+            overflowWrap: 'break-word',
+            ...(value?.names_on_two_lines ? { maxWidth: '60%' } : {}),
           }}
         >
           {name1}
@@ -387,11 +391,12 @@ function PairedNamesField({
         </span>
 
         <span
-          className="block w-full"
+          className={`block ${value?.names_on_two_lines ? '' : 'w-full'}`}
           style={{
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
-            whiteSpace: 'nowrap',
             overflow: 'visible',
+            overflowWrap: 'break-word',
+            ...(value?.names_on_two_lines ? { maxWidth: '60%' } : {}),
           }}
         >
           {name2}
@@ -445,15 +450,16 @@ function StackPairedNamesField({
   const sw = field.stroke_weight_px;
 
   const longerName = name1.length >= name2.length ? name1 : name2;
-  const fittedNamePt = autoFitFontSize(
+  const targetNamePt = field.max_font_size_pt ?? nameTypo.font_size_pt;
+  const rawFittedNamePt = autoFitFontSizeSync(
     longerName, nameTypo.font_size_pt,
     field.max_font_size_pt, // font size override (single target)
     null, // unused
     widthPct, cardWidth, nameTypo,
   );
+  // Cap shrink at 20% — beyond that, CSS word-wrap handles overflow
+  const fittedNamePt = Math.max(rawFittedNamePt, targetNamePt * 0.8);
   const nameFontSize = fontSizeCqi(fittedNamePt, cardWidth);
-
-  const targetNamePt = field.max_font_size_pt ?? nameTypo.font_size_pt;
   const nameScale = fittedNamePt / targetNamePt;
   const connPt = field.connector_font_size_pt ?? connTypo.font_size_pt * nameScale;
   const connFontSize = fontSizeCqi(connPt, cardWidth);
@@ -465,7 +471,7 @@ function StackPairedNamesField({
   // fall back to stacked if text would exceed the safe print area (85% of card width).
   const hasNames = !!(value?.name1 || value?.name2);
   const oneLineText = `${name1} ${connector} ${name2}`;
-  const oneLinePt = autoFitFontSize(
+  const oneLinePt = autoFitFontSizeSync(
     oneLineText, nameTypo.font_size_pt,
     field.max_font_size_pt, null,
     widthPct, cardWidth, nameTypo,
@@ -475,17 +481,10 @@ function StackPairedNamesField({
   if (field.names_on_one_line && hasNames) {
     // Calculate unclamped scale factor: what font size would actually be
     // needed to fit the one-line text within the effective width?
-    // Only split when the text would need to shrink below 50% of target
-    // (i.e. it genuinely doesn't fit on one line in the safe area).
-    let charFactor = 0.55 + (nameTypo.letter_spacing_em ?? 0);
-    if (nameTypo.text_transform === 'uppercase') charFactor += 0.12;
-    const fieldWidthMm = (widthPct / 100) * cardWidth;
-    const charWidthMm = targetNamePt * PT_TO_MM * charFactor;
-    const estimatedTextMm = oneLineText.length * charWidthMm;
-    const unclampedScale = estimatedTextMm > fieldWidthMm
-      ? fieldWidthMm / estimatedTextMm
-      : 1;
-    renderOnOneLine = unclampedScale >= 0.5;
+    // Only allow one-line if shrink is within 20% (scale >= 0.8).
+    // Beyond that, fall back to 3-line stacked layout.
+    const oneLineScale = oneLinePt / targetNamePt;
+    renderOnOneLine = oneLineScale >= 0.8;
   }
 
   // One-line mode: "Name1 & Name2" on a single line
@@ -536,12 +535,13 @@ function StackPairedNamesField({
     >
       <div className="flex flex-col items-center">
         <span
-          className="block w-full"
+          className={`block ${value?.names_on_two_lines ? '' : 'w-full'}`}
           style={{
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
             lineHeight: 1.2,
-            whiteSpace: 'nowrap',
             overflow: 'visible',
+            overflowWrap: 'break-word',
+            ...(value?.names_on_two_lines ? { maxWidth: '60%' } : {}),
           }}
         >
           {name1}
@@ -558,12 +558,13 @@ function StackPairedNamesField({
           {connector}
         </span>
         <span
-          className="block w-full"
+          className={`block ${value?.names_on_two_lines ? '' : 'w-full'}`}
           style={{
             ...typoStyles(nameTypo, nameFontSize, nameColor, sw),
             lineHeight: 1.2,
-            whiteSpace: 'nowrap',
             overflow: 'visible',
+            overflowWrap: 'break-word',
+            ...(value?.names_on_two_lines ? { maxWidth: '60%' } : {}),
           }}
         >
           {name2}
@@ -636,7 +637,7 @@ function StackTextField({
               ...typoStyles(typo, fontSize, color, sw),
               lineHeight: 1.2,
               whiteSpace: 'nowrap',
-          overflow: 'hidden',
+              overflow: 'visible',
             }}
           >
             {renderWithOrdinals(line)}
@@ -667,7 +668,7 @@ function StackTextField({
           ...typoStyles(typo, fontSize, color, sw),
           lineHeight: 1.2,
           whiteSpace: field.field_type === 'textarea' ? 'normal' : 'nowrap',
-          overflow: 'hidden',
+          overflow: 'visible',
           overflowWrap: 'break-word',
         }}
       >

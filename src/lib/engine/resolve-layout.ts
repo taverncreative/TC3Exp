@@ -46,19 +46,15 @@ export async function resolveLayout(
 ): Promise<ResolvedLayout> {
   const cardWidthMm = effectiveState.product_template.width_mm;
 
-  // Build accent field lookup
-  const accentFieldKeys = new Set(
-    effectiveState.accent_rules
-      .filter((r) => r.target_type === 'field_text')
-      .map((r) => r.target_ref)
+  // Resolve front side (skip hidden/removed fields)
+  const frontFieldArrays = await Promise.all(
+    effectiveState.fields
+      .filter((f) => f.side === 'front' && !f.is_hidden && !f.is_removed)
+      .map((field) =>
+        resolveField(field, customerValues, cardWidthMm, accentHex)
+      )
   );
-
-  // Resolve front side
-  const frontFields = effectiveState.fields
-    .filter((f) => f.side === 'front')
-    .flatMap((field) =>
-      resolveField(field, customerValues, cardWidthMm, accentHex, accentFieldKeys)
-    );
+  const frontFields = frontFieldArrays.flat();
 
   const frontAssets = effectiveState.assets
     .filter((a) => a.side === 'front')
@@ -91,16 +87,14 @@ export async function resolveLayout(
 // FIELD RESOLUTION
 // =============================================================================
 
-export function resolveField(
+export async function resolveField(
   field: EffectiveFieldDefinition,
   customerValues: CustomerFieldValues,
   cardWidthMm: number,
   accentHex: string | null,
-  accentFieldKeys: Set<string>,
-): ResolvedField[] {
-  const color = accentFieldKeys.has(field.field_key) && accentHex
-    ? accentHex
-    : field.typography.color_hex;
+): Promise<ResolvedField[]> {
+  const isAccented = field.is_accent_colored && accentHex;
+  const color = isAccented ? accentHex : field.typography.color_hex;
 
   const fieldWidthMm = (field.width_pct / 100) * cardWidthMm;
   const fieldXMm = field.x_center_mm != null
@@ -108,14 +102,14 @@ export function resolveField(
     : (cardWidthMm - fieldWidthMm) / 2;
 
   if (field.field_type === 'paired_names') {
-    return resolvePairedNames(field, customerValues, cardWidthMm, color, fieldXMm, fieldWidthMm);
+    return resolvePairedNames(field, customerValues, cardWidthMm, color, fieldXMm, fieldWidthMm, accentHex);
   }
 
   const rawValue = customerValues[field.field_key] ?? field.default_value ?? '';
   const renderedText = resolveDisplayText(field, customerValues[field.field_key]);
   const typo = field.typography;
 
-  const fittedPt = autoFitFontSize(
+  const rawFittedPt = await autoFitFontSize(
     renderedText,
     typo.font_size_pt,
     field.max_font_size_pt, // font size override
@@ -124,6 +118,10 @@ export function resolveField(
     cardWidthMm,
     typo,
   );
+  // Respect min_font_size_pt: when set, prevent auto-fit from shrinking below it
+  const fittedPt = field.min_font_size_pt != null
+    ? Math.max(rawFittedPt, field.min_font_size_pt)
+    : rawFittedPt;
   const targetPt = field.max_font_size_pt ?? typo.font_size_pt;
   const autoFitApplied = fittedPt < targetPt;
   const autoFitScale = fittedPt / typo.font_size_pt;
@@ -148,17 +146,19 @@ export function resolveField(
     resolved_lines: renderedText.split('\n'),
     auto_fit_applied: autoFitApplied,
     auto_fit_scale: autoFitScale,
+    resolved_stroke_weight_px: field.stroke_weight_px,
   }];
 }
 
-function resolvePairedNames(
+async function resolvePairedNames(
   field: EffectiveFieldDefinition,
   customerValues: CustomerFieldValues,
   cardWidthMm: number,
   color: string,
   fieldXMm: number,
   fieldWidthMm: number,
-): ResolvedField[] {
+  accentHex: string | null,
+): Promise<ResolvedField[]> {
   const pv = customerValues[field.field_key] as PairedNamesValue | undefined;
   const name1 = pv?.name1 || '';
   const name2 = pv?.name2 || '';
@@ -166,24 +166,46 @@ function resolvePairedNames(
 
   const nameTypo = field.typography;
   const connTypo = field.connector_typography ?? nameTypo;
+  const targetNamePt = field.max_font_size_pt ?? nameTypo.font_size_pt;
 
-  // Auto-fit based on the longer name
+  // Auto-fit against longest individual name (for 3-line stacked layout)
+  // Cap shrink at 20% — beyond that, CSS word-wrap handles overflow
   const longerName = name1.length >= name2.length ? name1 : name2;
-  const fittedNamePt = autoFitFontSize(
-    longerName,
-    nameTypo.font_size_pt,
-    field.max_font_size_pt, // font size override
-    null, // unused
-    field.width_pct,
-    cardWidthMm,
-    nameTypo,
+  const rawFittedStackedPt = await autoFitFontSize(
+    longerName, nameTypo.font_size_pt, field.max_font_size_pt, null,
+    field.width_pct, cardWidthMm, nameTypo,
   );
-  const nameScale = fittedNamePt / nameTypo.font_size_pt;
-  const fittedConnPt = connTypo.font_size_pt * nameScale;
+  const fittedStackedPt = Math.max(rawFittedStackedPt, targetNamePt * 0.8);
+
+  // Determine one-line vs 3-line rendering
+  let renderOnOneLine = field.names_on_one_line;
+  let fittedNamePt = fittedStackedPt;
+
+  if (field.names_on_one_line) {
+    // Try one-line: measure the full combined text
+    const fullText = `${name1} ${connector} ${name2}`;
+    const fittedOneLinePt = await autoFitFontSize(
+      fullText, nameTypo.font_size_pt, field.max_font_size_pt, null,
+      field.width_pct, cardWidthMm, nameTypo,
+    );
+    const oneLineScale = fittedOneLinePt / targetNamePt;
+
+    // Only allow one-line if shrink is within 20% (scale >= 0.8)
+    if (oneLineScale >= 0.8) {
+      fittedNamePt = fittedOneLinePt;
+      renderOnOneLine = true;
+    } else {
+      // Names too long — fall back to 3-line stacked
+      renderOnOneLine = false;
+    }
+  }
+
+  const nameScale = fittedNamePt / targetNamePt;
+  const fittedConnPt = field.connector_font_size_pt ?? connTypo.font_size_pt * nameScale;
 
   const rawValue: PairedNamesValue = { name1, name2, connector };
   const renderedText = `${name1} ${connector} ${name2}`;
-  const autoFitApplied = fittedNamePt < nameTypo.font_size_pt;
+  const autoFitApplied = fittedNamePt < targetNamePt;
 
   return [{
     field_key: field.field_key,
@@ -204,7 +226,20 @@ function resolvePairedNames(
     resolved_width_mm: fieldWidthMm,
     resolved_lines: [name1, connector, name2],
     auto_fit_applied: autoFitApplied,
-    auto_fit_scale: fittedNamePt / nameTypo.font_size_pt,
+    auto_fit_scale: fittedNamePt / targetNamePt,
+    resolved_stroke_weight_px: field.stroke_weight_px,
+    // Connector typography
+    connector_font_family: connTypo.font_family,
+    connector_font_size_pt: fittedConnPt,
+    connector_font_weight: connTypo.font_weight,
+    connector_font_style: connTypo.font_style,
+    connector_letter_spacing_em: connTypo.letter_spacing_em,
+    connector_text_transform: connTypo.text_transform,
+    connector_color_hex: field.connector_is_accent_colored && accentHex ? accentHex : connTypo.color_hex,
+    connector_is_accent_colored: field.connector_is_accent_colored,
+    names_line_spacing_mm: field.names_line_spacing_mm ?? undefined,
+    names_on_one_line: renderOnOneLine,
+    names_on_two_lines: pv?.names_on_two_lines ?? false,
   }];
 }
 
@@ -331,6 +366,7 @@ async function resolveReverseSide(
         resolved_lines: [item.header],
         auto_fit_applied: false,
         auto_fit_scale: 1,
+        resolved_stroke_weight_px: 0,
       });
       yMm += headerHeightMm + config.headerBodyGapMm;
 
@@ -355,6 +391,7 @@ async function resolveReverseSide(
         resolved_lines: item.body.split('\n'),
         auto_fit_applied: false,
         auto_fit_scale: 1,
+        resolved_stroke_weight_px: 0,
       });
       yMm += bodyHeightMm + config.itemGapMm;
     });

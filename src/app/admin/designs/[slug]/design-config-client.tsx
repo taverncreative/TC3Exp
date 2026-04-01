@@ -15,11 +15,19 @@ import type {
   DPIZoneOverride,
   GlobalColourSwatch,
   CustomerFieldValues,
+  DPICustomField,
+  CustomFieldType,
+  RepeaterItem,
 } from '@/lib/types/schema';
 import { buildEffectiveTemplateState } from '@/lib/engine/merge-overrides';
+import { createDesignTemplate } from '@/app/admin/design-templates/actions';
 import { LivePreview } from '@/components/live-preview';
 import { useRouter } from 'next/navigation';
-import { saveDesignConfig, toggleDesignPublish, updateTemplateFields, removeTemplateField, deleteDesign, type FieldOverrideUpdate } from './actions';
+import { saveDesignConfig, toggleDesignPublish, updateTemplateFields, removeTemplateField, deleteDesign, addCustomField, updateCustomField, deleteCustomField, reorderCustomFields, type FieldOverrideUpdate } from './actions';
+import { duplicateDesign } from '@/app/admin/design-intake/actions';
+import { saveFieldToBank, insertFieldFromBank } from '@/app/admin/field-bank/actions';
+import type { FieldTemplateConfig } from '@/lib/types/schema';
+import { FieldBankPicker } from '@/components/field-bank-picker';
 
 // =============================================================================
 // TYPES
@@ -62,6 +70,7 @@ interface FieldEditState {
   baseStrokeWeightPx: number;
   isHidden: boolean;                 // per-design visibility
   baseIsHidden: boolean;             // base template default
+  isRemoved: boolean;                // per-design removal (field completely gone)
   namesOnOneLine: boolean;           // render names on single line
   letterSpacingEm: number | null;    // null = inherited from preset
   baseLetterSpacingEm: number;       // from typography preset
@@ -87,6 +96,7 @@ interface DesignConfigClientProps {
   cardFrontUrl: string;
   thumbnailUrl: string;
   assetWarnings?: string[];
+  customFields: DPICustomField[];
 }
 
 // All fields get typography controls in the config tool.
@@ -142,11 +152,16 @@ export function DesignConfigClient({
   cardFrontUrl: initialCardFrontUrl,
   thumbnailUrl: initialThumbnailUrl,
   assetWarnings = [],
+  customFields: initialCustomFields,
 }: DesignConfigClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [isPublishPending, startPublishTransition] = useTransition();
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
+  const [templatePrompt, setTemplatePrompt] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [templateStatus, setTemplateStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [templateError, setTemplateError] = useState<string | null>(null);
   const [isPublished, setIsPublished] = useState(dpi.status === 'published' && dpi.is_active);
 
   const [cardFrontUrl, setCardFrontUrl] = useState(initialCardFrontUrl);
@@ -159,6 +174,107 @@ export function DesignConfigClient({
   const [maxContentWidthPct, setMaxContentWidthPct] = useState(dpi.max_content_width_pct ?? 90);
   const [contentGapMm, setContentGapMm] = useState(dpi.content_gap_mm ?? 5);
   const [namesVerticalOffsetMm, setNamesVerticalOffsetMm] = useState(0);
+  const [customFieldsList, setCustomFieldsList] = useState<DPICustomField[]>(initialCustomFields);
+  const [addingFieldType, setAddingFieldType] = useState<CustomFieldType | null>(null);
+  const [showBankPicker, setShowBankPicker] = useState(false);
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [dragCustomIdx, setDragCustomIdx] = useState<number | null>(null);
+
+  // Save to bank state
+  const [saveToBankConfig, setSaveToBankConfig] = useState<{ fieldType: CustomFieldType; config: FieldTemplateConfig; sourceFieldKey: string } | null>(null);
+  const [saveToBankName, setSaveToBankName] = useState('');
+  const [saveToBankStatus, setSaveToBankStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+
+  const confirmSaveToBank = () => {
+    if (!saveToBankConfig || !saveToBankName.trim()) return;
+    setSaveToBankStatus('saving');
+    startTransition(async () => {
+      const result = await saveFieldToBank({
+        name: saveToBankName.trim(),
+        fieldType: saveToBankConfig.fieldType,
+        config: saveToBankConfig.config,
+        sourceDpiId: dpi.id,
+        sourceFieldKey: saveToBankConfig.sourceFieldKey,
+      });
+      if (result.success) {
+        setSaveToBankStatus('saved');
+        setTimeout(() => setSaveToBankConfig(null), 1200);
+      } else {
+        setSaveToBankStatus('error');
+      }
+    });
+  };
+
+  // Save custom field to bank
+  const handleSaveCustomFieldToBank = (cf: DPICustomField) => {
+    const config: FieldTemplateConfig = {
+      label: cf.label,
+      placeholder: cf.placeholder,
+      default_value: cf.default_value,
+      section: cf.section ?? 'main',
+      width_pct: cf.width_pct,
+      is_accent_colored: cf.is_accent_colored,
+      typography_preset_id: cf.typography_preset_id,
+      max_font_size_pt: cf.max_font_size_pt,
+      stroke_weight_px: cf.stroke_weight_px ?? 0,
+      letter_spacing_em: cf.letter_spacing_em ?? null,
+      text_transform: cf.text_transform ?? null,
+      repeater_header_preset_id: cf.repeater_header_preset_id ?? null,
+      repeater_body_preset_id: cf.repeater_body_preset_id ?? null,
+      repeater_columns: cf.repeater_columns ?? 1,
+      connector_preset_id: cf.connector_preset_id ?? null,
+      names_connector: cf.names_connector ?? null,
+      names_on_one_line: cf.names_on_one_line ?? false,
+      names_line_spacing_mm: cf.names_line_spacing_mm ?? null,
+      connector_is_accent_colored: cf.connector_is_accent_colored ?? false,
+    };
+    setSaveToBankConfig({ fieldType: cf.field_type, config, sourceFieldKey: cf.field_key });
+    setSaveToBankName(cf.label);
+    setSaveToBankStatus('idle');
+  };
+
+  // Insert field from bank
+  const handleInsertFromBank = (templateId: string) => {
+    setShowBankPicker(false);
+    startTransition(async () => {
+      const result = await insertFieldFromBank({ dpiId: dpi.id, templateId });
+      if (result.success && result.field) {
+        setCustomFieldsList((prev) => [...prev, result.field as DPICustomField]);
+      }
+    });
+  };
+
+  // Save template field to bank
+  const handleSaveTemplateFieldToBank = (field: FieldEditState) => {
+    const cfType: CustomFieldType =
+      field.fieldType === 'paired_names' ? 'names'
+        : field.fieldType === 'textarea' || field.fieldType === 'long_text' ? 'long_text'
+          : 'short_text';
+    const config: FieldTemplateConfig = {
+      label: field.label ?? field.baseLabel,
+      placeholder: field.placeholder ?? field.basePlaceholder,
+      default_value: field.defaultValue ?? field.baseDefaultValue,
+      section: field.section ?? 'main',
+      width_pct: field.widthPct ?? field.baseWidthPct,
+      is_accent_colored: field.isAccentColored ?? field.baseIsAccentColored,
+      typography_preset_id: field.typoPresetId ?? (field.baseTypoPresetId || null),
+      max_font_size_pt: field.fontSizePt ?? field.baseFontSizePt,
+      stroke_weight_px: field.strokeWeightPx ?? field.baseStrokeWeightPx,
+      letter_spacing_em: field.letterSpacingEm ?? field.baseLetterSpacingEm,
+      text_transform: field.textTransform ?? field.baseTextTransform,
+      repeater_header_preset_id: null,
+      repeater_body_preset_id: null,
+      repeater_columns: 1,
+      connector_preset_id: field.connectorPresetId ?? field.baseConnectorPresetId,
+      names_connector: null,
+      names_on_one_line: field.namesOnOneLine,
+      names_line_spacing_mm: field.namesSpacingMm ?? field.baseNamesSpacingMm,
+      connector_is_accent_colored: field.connectorIsAccentColored ?? field.baseConnectorIsAccentColored,
+    };
+    setSaveToBankConfig({ fieldType: cfType, config, sourceFieldKey: field.fieldKey });
+    setSaveToBankName(field.label ?? field.baseLabel);
+    setSaveToBankStatus('idle');
+  };
 
   // Per-field override state
   const [fieldEdits, setFieldEdits] = useState<FieldEditState[]>(() =>
@@ -200,6 +316,7 @@ export function DesignConfigClient({
           baseStrokeWeightPx: field.stroke_weight_px ?? 0,
           isHidden: ov?.is_hidden ?? field.is_hidden ?? false,
           baseIsHidden: field.is_hidden ?? false,
+          isRemoved: ov?.is_removed ?? false,
           namesOnOneLine: ov?.names_on_one_line ?? field.names_on_one_line ?? false,
           letterSpacingEm: ov?.letter_spacing_em ?? null,
           baseLetterSpacingEm: typographyPresets.find((p) => p.id === field.typography_preset_id)?.letter_spacing_em ?? 0,
@@ -213,8 +330,27 @@ export function DesignConfigClient({
       })
   );
 
-  // Build preview values from current field edit defaults
-  const previewValues = useMemo(() => buildPreviewValues(fieldEdits), [fieldEdits]);
+  // Build preview values from current field edit defaults + custom fields
+  const previewValues = useMemo(() => {
+    const values = buildPreviewValues(fieldEdits);
+    // Add custom field default values for preview
+    for (const cf of customFieldsList) {
+      if (cf.field_type === 'repeater') {
+        try {
+          const items: RepeaterItem[] = cf.default_value ? JSON.parse(cf.default_value) : [];
+          items.forEach((item, idx) => {
+            values[`${cf.field_key}_header_${idx}`] = item.header;
+            values[`${cf.field_key}_body_${idx}`] = item.body;
+          });
+        } catch { /* empty */ }
+      } else if (cf.default_value) {
+        values[cf.field_key] = cf.default_value;
+      } else if (cf.placeholder) {
+        values[cf.field_key] = cf.placeholder;
+      }
+    }
+    return values;
+  }, [fieldEdits, customFieldsList]);
 
   const [defaultSwatchId, setDefaultSwatchId] = useState(dpi.default_accent_swatch_id);
   const defaultSwatch = swatches.find((s) => s.id === defaultSwatchId) ?? swatches[0];
@@ -246,6 +382,7 @@ export function DesignConfigClient({
       is_accent_colored: f.isAccentColored,
       connector_is_accent_colored: f.connectorIsAccentColored,
       is_hidden: f.isHidden !== f.baseIsHidden ? f.isHidden : null,
+      is_removed: f.isRemoved ? true : null,
       names_on_one_line: f.namesOnOneLine || null,
       min_font_size_pt: null,
       max_font_size_pt: f.fontSizePt,
@@ -283,9 +420,10 @@ export function DesignConfigClient({
           (ap) => !typographyPresets.some((tp) => tp.id === ap.id)
         )],
         defaultAccentSwatch: defaultSwatch,
+        customFields: customFieldsList,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fieldEdits, cardFrontUrl]
+    [fieldEdits, cardFrontUrl, customFieldsList]
   );
 
   const updateField = (layoutFieldId: string, patch: Partial<FieldEditState>) => {
@@ -355,6 +493,7 @@ export function DesignConfigClient({
         isAccentColored: f.isAccentColored,
         connectorIsAccentColored: f.connectorIsAccentColored,
         isHidden: f.isHidden !== f.baseIsHidden ? f.isHidden : null,
+        isRemoved: f.isRemoved ? true : null,
         namesOnOneLine: f.namesOnOneLine || null,
         namesLineSpacingMm: f.namesSpacingMm,
         strokeWeightPx: f.strokeWeightPx,
@@ -400,8 +539,123 @@ export function DesignConfigClient({
   }, [allTypographyPresets, typographyPresets]);
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <main className="max-w-7xl mx-auto px-4 py-6">
+    <div className="bg-neutral-50">
+      <main className="max-w-7xl mx-auto px-6 py-6">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <Link href="/admin/designs" className="text-[10px] text-neutral-400 hover:text-neutral-600 transition-colors">
+              &larr; Back to designs
+            </Link>
+            <h1 className="text-lg font-semibold text-neutral-800">{dpi.name}</h1>
+            <p className="text-xs text-neutral-400">
+              {productTemplate.width_mm}&times;{productTemplate.height_mm}mm &middot; {productTemplate.dpi} DPI
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Link
+              href={`/products/${dpi.slug}`}
+              target="_blank"
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-neutral-200 text-neutral-600 hover:bg-neutral-100 transition-colors"
+            >
+              View Live Listing
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                startTransition(async () => {
+                  const result = await duplicateDesign(dpi.id);
+                  if (result.success && result.slug) {
+                    router.push(`/admin/designs/${result.slug}`);
+                  }
+                });
+              }}
+              disabled={isPending}
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-neutral-200 text-neutral-600 hover:bg-neutral-100 transition-colors disabled:opacity-50"
+            >
+              Duplicate
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTemplateName(dpi.name);
+                setTemplateStatus('idle');
+                setTemplateError(null);
+                setTemplatePrompt(!templatePrompt);
+              }}
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-neutral-200 text-neutral-600 hover:bg-neutral-100 transition-colors"
+            >
+              Save as Template
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isPending}
+              className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                saveStatus === 'saved'
+                  ? 'bg-green-100 text-green-700'
+                  : saveStatus === 'error'
+                    ? 'bg-red-100 text-red-600'
+                    : 'bg-neutral-900 text-white hover:bg-neutral-800'
+              } disabled:opacity-50`}
+            >
+              {isPending ? 'Saving...' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Error' : 'Save'}
+            </button>
+          </div>
+        </div>
+
+        {/* Save as Template prompt */}
+        {templatePrompt && (
+          <div className="mb-6 bg-white rounded-lg border border-neutral-200 p-4 flex items-center gap-3">
+            <label className="text-xs text-neutral-500 whitespace-nowrap">Template name</label>
+            <input
+              type="text"
+              value={templateName}
+              onChange={(e) => { setTemplateName(e.target.value); setTemplateError(null); }}
+              placeholder="e.g. 5×7 Portrait — Centred Floral"
+              className="flex-1 rounded border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-neutral-400"
+            />
+            <button
+              type="button"
+              disabled={!templateName.trim() || templateStatus === 'saving'}
+              onClick={() => {
+                setTemplateStatus('saving');
+                setTemplateError(null);
+                startTransition(async () => {
+                  const result = await createDesignTemplate({
+                    name: templateName.trim(),
+                    product_template_id: dpi.product_template_id,
+                    layout_template_id: dpi.layout_template_id,
+                    default_pricing_template_id: dpi.pricing_template_id,
+                  });
+                  if (result.success) {
+                    setTemplateStatus('saved');
+                    setTimeout(() => setTemplatePrompt(false), 1500);
+                  } else {
+                    setTemplateStatus('error');
+                    setTemplateError(result.error ?? 'Failed to create template.');
+                  }
+                });
+              }}
+              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap disabled:opacity-40 ${
+                templateStatus === 'saved'
+                  ? 'bg-green-100 text-green-700'
+                  : 'bg-neutral-900 text-white hover:bg-neutral-800'
+              }`}
+            >
+              {templateStatus === 'saving' ? 'Saving...' : templateStatus === 'saved' ? 'Saved!' : 'Create Template'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTemplatePrompt(false)}
+              className="text-neutral-300 hover:text-neutral-500 transition-colors text-lg leading-none"
+            >
+              &times;
+            </button>
+            {templateError && <p className="text-xs text-red-500">{templateError}</p>}
+          </div>
+        )}
+
         <div className="lg:grid lg:grid-cols-2 lg:gap-8">
           {/* Left: Live Preview with drag handle */}
           <div className="lg:sticky lg:top-16 lg:self-start">
@@ -532,7 +786,7 @@ export function DesignConfigClient({
                 <p className="text-xs text-neutral-400 mt-0.5">Per-design overrides. Empty = inherited from base template.</p>
               </div>
 
-              {fieldEdits.map((field) => (
+              {fieldEdits.filter((f) => !f.isRemoved).map((field) => (
                 <FieldConfigRow
                   key={field.layoutFieldId}
                   field={field}
@@ -547,9 +801,211 @@ export function DesignConfigClient({
                   onRemove={() => handleRemoveField(field.layoutFieldId)}
                   namesVerticalOffsetMm={field.fieldType === 'paired_names' ? namesVerticalOffsetMm : undefined}
                   onNamesVerticalOffsetChange={field.fieldType === 'paired_names' ? setNamesVerticalOffsetMm : undefined}
+                  onSaveToBank={() => handleSaveTemplateFieldToBank(field)}
                 />
               ))}
+
+              {/* Removed fields restore list */}
+              {fieldEdits.filter((f) => f.isRemoved).length > 0 && (
+                <div className="mt-3 pt-3 border-t border-dashed border-neutral-200">
+                  <p className="text-[10px] text-neutral-400 mb-2">Removed fields</p>
+                  <div className="space-y-1">
+                    {fieldEdits.filter((f) => f.isRemoved).map((f) => (
+                      <div key={f.layoutFieldId} className="flex items-center justify-between px-3 py-2 rounded border border-red-100 bg-red-50/30">
+                        <span className="text-xs text-neutral-400 line-through">{f.baseLabel}</span>
+                        <button
+                          type="button"
+                          className="text-[10px] text-blue-600 hover:text-blue-800 transition-colors"
+                          onClick={() => updateField(f.layoutFieldId, { isRemoved: false })}
+                        >
+                          Restore
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
+
+            {/* Custom Fields */}
+            <section className="bg-white rounded-lg border border-neutral-200 p-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-neutral-700">Custom Fields</h2>
+                  <p className="text-xs text-neutral-400 mt-0.5">Add extra fields unique to this design. Shown after template fields.</p>
+                </div>
+                {!addingFieldType && (
+                  <div className="relative">
+                    <select
+                      className={`${selectCls} pr-8`}
+                      value=""
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '_from_bank') {
+                          setShowBankPicker(true);
+                        } else if (v) {
+                          setAddingFieldType(v as CustomFieldType);
+                          setNewFieldLabel('');
+                        }
+                      }}
+                    >
+                      <option value="">+ Add field...</option>
+                      <option value="short_text">Short Text</option>
+                      <option value="long_text">Long Text</option>
+                      <option value="repeater">Repeater</option>
+                      <option value="timeline">Timeline</option>
+                      <option value="_from_bank">From Field Bank...</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Add field prompt */}
+              {addingFieldType && (
+                <div className="flex items-center gap-2 p-3 bg-neutral-50 rounded-lg border border-neutral-200">
+                  <span className="text-xs text-neutral-500 shrink-0">
+                    {addingFieldType === 'short_text' ? 'Short Text' : addingFieldType === 'long_text' ? 'Long Text' : addingFieldType === 'timeline' ? 'Timeline' : 'Repeater'}
+                  </span>
+                  <input
+                    type="text"
+                    className={numInputCls}
+                    placeholder="Field label..."
+                    value={newFieldLabel}
+                    autoFocus
+                    onChange={(e) => setNewFieldLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newFieldLabel.trim()) {
+                        const label = newFieldLabel.trim();
+                        startTransition(async () => {
+                          const result = await addCustomField({ dpiId: dpi.id, fieldType: addingFieldType!, label });
+                          if (result.success && result.field) {
+                            setCustomFieldsList((prev) => [...prev, result.field as DPICustomField]);
+                            setAddingFieldType(null);
+                            setNewFieldLabel('');
+                          }
+                        });
+                      }
+                      if (e.key === 'Escape') { setAddingFieldType(null); setNewFieldLabel(''); }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!newFieldLabel.trim() || isPending}
+                    onClick={() => {
+                      const label = newFieldLabel.trim();
+                      if (!label) return;
+                      startTransition(async () => {
+                        const result = await addCustomField({ dpiId: dpi.id, fieldType: addingFieldType!, label });
+                        if (result.success && result.field) {
+                          setCustomFieldsList((prev) => [...prev, result.field as DPICustomField]);
+                          setAddingFieldType(null);
+                          setNewFieldLabel('');
+                        }
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded text-xs font-medium bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-40 whitespace-nowrap"
+                  >
+                    {isPending ? '...' : 'Add'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setAddingFieldType(null); setNewFieldLabel(''); }}
+                    className="text-neutral-300 hover:text-neutral-500 text-lg leading-none"
+                  >
+                    &times;
+                  </button>
+                </div>
+              )}
+
+              {/* Custom field list */}
+              {customFieldsList.map((cf, idx) => (
+                <CustomFieldCard
+                  key={cf.id}
+                  field={cf}
+                  allPresets={allTypographyPresets}
+                  presetMap={presetMap}
+                  isDragging={dragCustomIdx === idx}
+                  onDragStart={() => setDragCustomIdx(idx)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragCustomIdx === null || dragCustomIdx === idx) return;
+                    // Reorder in local state
+                    setCustomFieldsList((prev) => {
+                      const next = [...prev];
+                      const [moved] = next.splice(dragCustomIdx, 1);
+                      next.splice(idx, 0, moved);
+                      return next;
+                    });
+                    setDragCustomIdx(idx);
+                  }}
+                  onDragEnd={() => {
+                    setDragCustomIdx(null);
+                    // Persist new order
+                    startTransition(async () => {
+                      await reorderCustomFields(dpi.id, customFieldsList.map((f) => f.id));
+                    });
+                  }}
+                  onUpdate={(patch) => {
+                    setCustomFieldsList((prev) =>
+                      prev.map((f) => (f.id === cf.id ? { ...f, ...patch } : f))
+                    );
+                    startTransition(async () => {
+                      await updateCustomField({ id: cf.id, ...patch });
+                    });
+                  }}
+                  onDelete={() => {
+                    if (!confirm(`Delete "${cf.label}"?`)) return;
+                    setCustomFieldsList((prev) => prev.filter((f) => f.id !== cf.id));
+                    startTransition(async () => {
+                      await deleteCustomField(cf.id);
+                    });
+                  }}
+                  onSaveToBank={() => handleSaveCustomFieldToBank(cf)}
+                />
+              ))}
+
+              {customFieldsList.length === 0 && !addingFieldType && (
+                <p className="text-xs text-neutral-300 text-center py-2">No custom fields added yet</p>
+              )}
+
+              {showBankPicker && (
+                <FieldBankPicker
+                  onSelect={handleInsertFromBank}
+                  onClose={() => setShowBankPicker(false)}
+                />
+              )}
+            </section>
+
+            {/* Save to bank modal */}
+            {saveToBankConfig && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={() => setSaveToBankConfig(null)}>
+                <div className="bg-white rounded-lg shadow-xl border border-neutral-200 p-4 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
+                  <h3 className="text-sm font-medium text-neutral-800">Save to Field Bank</h3>
+                  <input
+                    type="text"
+                    className="w-full rounded border border-neutral-300 px-3 py-2 text-sm"
+                    placeholder="Name for this saved field"
+                    value={saveToBankName}
+                    onChange={(e) => setSaveToBankName(e.target.value)}
+                    autoFocus
+                    onKeyDown={(e) => { if (e.key === 'Enter') confirmSaveToBank(); }}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" className="text-xs text-neutral-400 hover:text-neutral-600 px-3 py-1.5" onClick={() => setSaveToBankConfig(null)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs bg-neutral-900 text-white px-3 py-1.5 rounded hover:bg-neutral-800 disabled:opacity-40"
+                      disabled={!saveToBankName.trim() || saveToBankStatus === 'saving'}
+                      onClick={confirmSaveToBank}
+                    >
+                      {saveToBankStatus === 'saving' ? 'Saving...' : saveToBankStatus === 'saved' ? 'Saved!' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Publish */}
             <section className="bg-white rounded-lg border border-neutral-200 p-4 space-y-3">
@@ -636,6 +1092,7 @@ function FieldConfigRow({
   onRemove,
   namesVerticalOffsetMm,
   onNamesVerticalOffsetChange,
+  onSaveToBank,
 }: {
   field: FieldEditState;
   presetMap: Map<string, TypographyPreset>;
@@ -649,6 +1106,7 @@ function FieldConfigRow({
   namesVerticalOffsetMm?: number;
   onNamesVerticalOffsetChange?: (v: number) => void;
   onRemove?: () => void;
+  onSaveToBank?: () => void;
 }) {
   const hasAnyOverride =
     field.label !== null || field.placeholder !== null || field.defaultValue !== null ||
@@ -662,6 +1120,7 @@ function FieldConfigRow({
     field.connectorFontSizePt !== null;
 
   const isPairedNames = field.fieldType === 'paired_names';
+  const isTextarea = field.fieldType === 'textarea';
   const effectivePresetName = presetMap.get(field.typoPresetId ?? field.baseTypoPresetId)?.name ?? 'Unknown';
 
   return (
@@ -720,9 +1179,25 @@ function FieldConfigRow({
                 Reset all
               </button>
             )}
+            <button
+              type="button"
+              className="text-xs text-red-400 hover:text-red-600 transition-colors"
+              onClick={() => onUpdate({ isRemoved: true })}
+            >
+              Remove field
+            </button>
             {onRemove && !field.isRequired && (
               <button type="button" className="text-xs text-red-400 hover:text-red-600 transition-colors" onClick={onRemove}>
                 Remove from template
+              </button>
+            )}
+            {onSaveToBank && (
+              <button
+                type="button"
+                className="text-xs text-emerald-600 hover:text-emerald-800 transition-colors"
+                onClick={onSaveToBank}
+              >
+                Save to Bank
               </button>
             )}
           </div>
@@ -749,6 +1224,22 @@ function FieldConfigRow({
                 onUpdate({ defaultValue: v === base ? null : v, placeholder: v === base ? null : v });
               }}
             />
+          ) : isTextarea ? (
+            <label>
+              <span className="block text-[10px] text-neutral-400 mb-0.5">Default text {field.defaultValue !== null && <span className="text-blue-500">(overridden)</span>}</span>
+              <textarea
+                className={numInputCls}
+                rows={4}
+                value={field.defaultValue ?? field.baseDefaultValue ?? field.placeholder ?? field.basePlaceholder ?? ''}
+                placeholder="Preview text when empty..."
+                onChange={(e) => {
+                  const v = e.target.value || null;
+                  const base = field.baseDefaultValue ?? field.basePlaceholder;
+                  const isBase = v === base;
+                  onUpdate({ defaultValue: isBase ? null : v, placeholder: isBase ? null : v });
+                }}
+              />
+            </label>
           ) : (
             <label>
               <span className="block text-[10px] text-neutral-400 mb-0.5">Default text {field.defaultValue !== null && <span className="text-blue-500">(overridden)</span>}</span>
@@ -770,7 +1261,7 @@ function FieldConfigRow({
           <SliderControl
             label="Stroke weight (px)"
             value={field.strokeWeightPx ?? field.baseStrokeWeightPx}
-            min={0} max={2} step={0.1}
+            min={-1} max={2} step={0.05}
             baseLabel={field.strokeWeightPx === null ? `base: ${field.baseStrokeWeightPx}` : undefined}
             onChange={(v) => onUpdate({ strokeWeightPx: v === field.baseStrokeWeightPx ? null : v })}
           />
@@ -948,6 +1439,340 @@ function FieldConfigRow({
                   )}
                 </>
               )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =============================================================================
+// CUSTOM FIELD CARD
+// =============================================================================
+
+function CustomFieldCard({
+  field,
+  allPresets,
+  presetMap,
+  isDragging,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
+  onUpdate,
+  onDelete,
+  onSaveToBank,
+}: {
+  field: DPICustomField;
+  allPresets: TypographyPreset[];
+  presetMap: Map<string, TypographyPreset>;
+  isDragging: boolean;
+  onDragStart: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
+  onUpdate: (patch: Partial<DPICustomField>) => void;
+  onDelete: () => void;
+  onSaveToBank: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const typeLabel =
+    field.field_type === 'short_text' ? 'Short Text'
+    : field.field_type === 'long_text' ? 'Long Text'
+    : field.field_type === 'timeline' ? 'Timeline'
+    : field.field_type === 'names' ? 'Names'
+    : field.field_type === 'date' ? 'Date'
+    : 'Repeater';
+
+  // Parse repeater items
+  const repeaterItems: RepeaterItem[] = field.field_type === 'repeater'
+    ? (() => { try { return JSON.parse(field.default_value || '[]'); } catch { return []; } })()
+    : [];
+
+  const updateRepeaterItems = (items: RepeaterItem[]) => {
+    onUpdate({ default_value: JSON.stringify(items) } as Partial<DPICustomField>);
+  };
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStart(); }}
+      onDragOver={onDragOver}
+      onDragEnd={onDragEnd}
+      className={`rounded-lg border transition-all ${
+        isDragging ? 'border-blue-400 bg-blue-50 opacity-60' : 'border-neutral-200 bg-white'
+      }`}
+    >
+      {/* Header */}
+      <div className="flex items-center p-3 gap-2">
+        {/* Drag handle */}
+        <div className="cursor-grab active:cursor-grabbing text-neutral-300 hover:text-neutral-500 shrink-0" title="Drag to reorder">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            <circle cx="3" cy="2" r="1"/><circle cx="9" cy="2" r="1"/>
+            <circle cx="3" cy="6" r="1"/><circle cx="9" cy="6" r="1"/>
+            <circle cx="3" cy="10" r="1"/><circle cx="9" cy="10" r="1"/>
+          </svg>
+        </div>
+
+        <button type="button" className="flex-1 text-left min-w-0" onClick={() => setExpanded(!expanded)}>
+          <span className="text-sm font-medium text-neutral-700">{field.label}</span>
+          <span className="text-[10px] text-neutral-300 ml-2">{typeLabel}</span>
+          <span className="text-[10px] text-neutral-200 font-mono ml-2">{field.field_key}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onDelete}
+          className="text-neutral-300 hover:text-red-500 transition-colors shrink-0"
+          title="Delete field"
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+        </button>
+
+        <svg className={`h-3.5 w-3.5 text-neutral-400 transition-transform shrink-0 ${expanded ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} onClick={() => setExpanded(!expanded)} style={{ cursor: 'pointer' }}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </div>
+
+      {/* Expanded content */}
+      {expanded && (
+        <div className="px-3 pb-3 space-y-3 border-t border-neutral-100 pt-3">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="text-xs text-emerald-600 hover:text-emerald-800 transition-colors"
+              onClick={onSaveToBank}
+            >
+              Save to Bank
+            </button>
+          </div>
+          {/* Label */}
+          <label>
+            <span className="block text-[10px] text-neutral-400 mb-0.5">Label</span>
+            <input
+              type="text"
+              className={numInputCls}
+              value={field.label}
+              onChange={(e) => onUpdate({ label: e.target.value } as Partial<DPICustomField>)}
+            />
+          </label>
+
+          {/* Short/Long text: placeholder + default */}
+          {(field.field_type === 'short_text' || field.field_type === 'long_text') && (
+            <>
+              <label>
+                <span className="block text-[10px] text-neutral-400 mb-0.5">Placeholder</span>
+                <input
+                  type="text"
+                  className={numInputCls}
+                  value={field.placeholder ?? ''}
+                  placeholder="Placeholder text..."
+                  onChange={(e) => onUpdate({ placeholder: e.target.value || null } as Partial<DPICustomField>)}
+                />
+              </label>
+              <label>
+                <span className="block text-[10px] text-neutral-400 mb-0.5">Default value (preview)</span>
+                {field.field_type === 'long_text' ? (
+                  <textarea
+                    className={`${numInputCls} resize-y`}
+                    rows={3}
+                    value={field.default_value ?? ''}
+                    placeholder="Default text for preview..."
+                    onChange={(e) => onUpdate({ default_value: e.target.value || null } as Partial<DPICustomField>)}
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    className={numInputCls}
+                    value={field.default_value ?? ''}
+                    placeholder="Default text for preview..."
+                    onChange={(e) => onUpdate({ default_value: e.target.value || null } as Partial<DPICustomField>)}
+                  />
+                )}
+              </label>
+
+              {/* Typography preset */}
+              <label>
+                <span className="block text-[10px] text-neutral-400 mb-0.5">
+                  Font preset
+                  {!field.typography_preset_id && <span className="text-neutral-300 ml-1">(default: Montserrat 10pt)</span>}
+                </span>
+                <select
+                  className={selectCls}
+                  value={field.typography_preset_id ?? ''}
+                  onChange={(e) => onUpdate({ typography_preset_id: e.target.value || null } as Partial<DPICustomField>)}
+                >
+                  <option value="">Default (Montserrat 10pt)</option>
+                  {allPresets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {p.font_family} {p.font_size_pt}pt
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* Accent colour */}
+              <label className="flex items-center gap-2 py-1">
+                <input
+                  type="checkbox"
+                  className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900/10"
+                  checked={field.is_accent_colored}
+                  onChange={(e) => onUpdate({ is_accent_colored: e.target.checked } as Partial<DPICustomField>)}
+                />
+                <span className="text-xs text-neutral-500">Use accent colour</span>
+              </label>
+            </>
+          )}
+
+          {/* Timeline config */}
+          {field.field_type === 'timeline' && (
+            <div className="space-y-3">
+              <p className="text-xs text-neutral-500">
+                Adds an interactive timeline to Panel 3. Customers can customise event names, times, and icons (3–9 events).
+              </p>
+              <div className="p-2.5 bg-neutral-50 rounded border border-neutral-100 space-y-2">
+                <p className="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Default Events</p>
+                <p className="text-xs text-neutral-500">Ceremony, Drinks, Dinner, First Dance, Cake, Party, Carriages</p>
+              </div>
+              <div className="p-2.5 bg-neutral-50 rounded border border-neutral-100 space-y-1.5">
+                <p className="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Icon Bank</p>
+                <p className="text-xs text-neutral-500">Icons loaded from <span className="font-mono text-[10px]">/public/icons/</span> — add SVGs named by key (e.g. church.svg, cake.svg)</p>
+              </div>
+            </div>
+          )}
+
+          {/* Repeater items */}
+          {field.field_type === 'repeater' && (
+            <div className="space-y-3">
+              <p className="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Repeater Items</p>
+              {repeaterItems.map((item, idx) => (
+                <div key={idx} className="p-2 bg-neutral-50 rounded border border-neutral-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-neutral-400 font-medium">Item {idx + 1}</span>
+                    <button
+                      type="button"
+                      className="text-[10px] text-red-400 hover:text-red-600"
+                      onClick={() => {
+                        const next = repeaterItems.filter((_, i) => i !== idx);
+                        updateRepeaterItems(next);
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    className={numInputCls}
+                    placeholder="Header..."
+                    value={item.header}
+                    onChange={(e) => {
+                      const next = [...repeaterItems];
+                      next[idx] = { ...next[idx], header: e.target.value };
+                      updateRepeaterItems(next);
+                    }}
+                  />
+                  <textarea
+                    className={`${numInputCls} resize-y`}
+                    rows={2}
+                    placeholder="Body text..."
+                    value={item.body}
+                    onChange={(e) => {
+                      const next = [...repeaterItems];
+                      next[idx] = { ...next[idx], body: e.target.value };
+                      updateRepeaterItems(next);
+                    }}
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                className="w-full py-2 text-xs text-neutral-500 border border-dashed border-neutral-200 rounded-lg hover:bg-neutral-50 transition-colors"
+                onClick={() => {
+                  const next = [...repeaterItems, { header: 'New Heading', body: 'Description text' }];
+                  updateRepeaterItems(next);
+                }}
+              >
+                + Add item
+              </button>
+
+              {/* Repeater typography presets */}
+              <div className="border-t border-neutral-100 pt-3 space-y-2">
+                <p className="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Repeater Typography</p>
+                <label>
+                  <span className="block text-[10px] text-neutral-400 mb-0.5">
+                    Header preset
+                    {!field.repeater_header_preset_id && <span className="text-neutral-300 ml-1">(default: Montserrat 7.5pt uppercase)</span>}
+                  </span>
+                  <select
+                    className={selectCls}
+                    value={field.repeater_header_preset_id ?? ''}
+                    onChange={(e) => onUpdate({ repeater_header_preset_id: e.target.value || null } as Partial<DPICustomField>)}
+                  >
+                    <option value="">Default (Montserrat 7.5pt uppercase)</option>
+                    {allPresets.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} — {p.font_family} {p.font_size_pt}pt</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="block text-[10px] text-neutral-400 mb-0.5">
+                    Body preset
+                    {!field.repeater_body_preset_id && <span className="text-neutral-300 ml-1">(default: Montserrat 9pt)</span>}
+                  </span>
+                  <select
+                    className={selectCls}
+                    value={field.repeater_body_preset_id ?? ''}
+                    onChange={(e) => onUpdate({ repeater_body_preset_id: e.target.value || null } as Partial<DPICustomField>)}
+                  >
+                    <option value="">Default (Montserrat 9pt)</option>
+                    {allPresets.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} — {p.font_family} {p.font_size_pt}pt</option>
+                    ))}
+                  </select>
+                </label>
+
+                {/* Accent colour for headers */}
+                <label className="flex items-center gap-2 py-1">
+                  <input
+                    type="checkbox"
+                    className="rounded border-neutral-300 text-neutral-900 focus:ring-neutral-900/10"
+                    checked={field.is_accent_colored}
+                    onChange={(e) => onUpdate({ is_accent_colored: e.target.checked } as Partial<DPICustomField>)}
+                  />
+                  <span className="text-xs text-neutral-500">Headers use accent colour</span>
+                </label>
+
+                {/* Column layout */}
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="text-xs text-neutral-500">Columns</span>
+                  <div className="flex rounded-lg border border-neutral-200 overflow-hidden">
+                    <button
+                      type="button"
+                      className={`px-3 py-1.5 text-xs transition-colors ${
+                        (field.repeater_columns ?? 1) === 1
+                          ? 'bg-neutral-900 text-white'
+                          : 'bg-white text-neutral-500 hover:bg-neutral-50'
+                      }`}
+                      onClick={() => onUpdate({ repeater_columns: 1 } as Partial<DPICustomField>)}
+                    >
+                      1 Column
+                    </button>
+                    <button
+                      type="button"
+                      className={`px-3 py-1.5 text-xs transition-colors ${
+                        field.repeater_columns === 2
+                          ? 'bg-neutral-900 text-white'
+                          : 'bg-white text-neutral-500 hover:bg-neutral-50'
+                      }`}
+                      onClick={() => onUpdate({ repeater_columns: 2 } as Partial<DPICustomField>)}
+                    >
+                      2 Columns
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

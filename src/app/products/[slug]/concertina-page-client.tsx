@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback, useMemo } from 'react';
+import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConcertinaForm } from '@/components/concertina-form';
 import { ConcertinaPreview } from '@/components/concertina-preview';
@@ -150,6 +150,19 @@ export function ConcertinaPageClient({
   const [accentHex, setAccentHex] = useState(initialAccentHex);
   const [quantity, setQuantity] = useState(25);
   const [isResolving, setIsResolving] = useState(false);
+  const [activePanel, setActivePanel] = useState(1);
+  const [desktopZoomed, setDesktopZoomed] = useState(true);
+  const [disabledFields, setDisabledFields] = useState<Set<string>>(new Set());
+
+  const toggleField = useCallback((fieldKey: string) => {
+    setDisabledFields((prev) => {
+      const next = new Set(prev);
+      if (next.has(fieldKey)) next.delete(fieldKey);
+      else next.add(fieldKey);
+      return next;
+    });
+  }, []);
+
   const requestIdRef = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastResolvedValuesRef = useRef<CustomerFieldValues>(initialValues);
@@ -194,6 +207,15 @@ export function ConcertinaPageClient({
     [effectiveState],
   );
 
+  // Re-resolve after all custom fonts load for accurate text measurement
+  useEffect(() => {
+    import('@/components/custom-font-loader')
+      .then(({ customFontsReady }) => customFontsReady)
+      .then(() => document.fonts.ready)
+      .then(() => triggerResolve(values, accentHex));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleChange = useCallback(
     (next: CustomerFieldValues) => {
       setValues(next);
@@ -237,29 +259,99 @@ export function ConcertinaPageClient({
   return (
     <div className="min-h-screen">
       <main className="max-w-6xl mx-auto px-4 py-4 sm:py-6">
-        {/* Product title */}
-        <div className="mb-4">
-          <h1 className="text-xl font-medium tracking-tight">{dpiName}</h1>
-          <p className="text-sm text-brand-900/50 mt-0.5">
-            Concertina Invitation — {productTemplate.width_mm}×{productTemplate.height_mm}mm
-          </p>
-        </div>
+        {/* Product title — hidden in design mode */}
+        {!designing && (
+          <div className="mb-4">
+            <h1 className="text-xl font-medium tracking-tight">{dpiName}</h1>
+            <p className="text-sm text-brand-900/50 mt-0.5">
+              Concertina Invitation — {productTemplate.width_mm}×{productTemplate.height_mm}mm
+            </p>
+          </div>
+        )}
 
         <div className="lg:grid lg:grid-cols-5 lg:gap-10">
           {/* Left: Preview — 3/5 on desktop */}
-          <div className="lg:col-span-3 lg:sticky lg:top-16 lg:self-start">
-            <div
-              className={`max-w-[220px] mx-auto sm:max-w-[260px] lg:max-w-xs ${!designing ? 'cursor-pointer' : ''}`}
-              onClick={!designing ? () => setDesigning(true) : undefined}
-            >
-              <ConcertinaPreview
-                productTemplate={effectiveState.product_template}
-                resolvedLayout={resolved}
-                showPanelOverlays={false}
-                showSafeZones={false}
-                highlightFieldKeys={designing ? clampedFieldKeys : undefined}
-              />
-            </div>
+          <div className="lg:col-span-3 lg:sticky lg:top-4 lg:self-start">
+            {/* Info mode: compact artboard */}
+            {!designing && (
+              <div
+                className="mx-auto rounded-lg max-w-[220px] sm:max-w-[260px] lg:max-w-xs cursor-pointer"
+                onClick={() => setDesigning(true)}
+              >
+                <ConcertinaPreview
+                  productTemplate={effectiveState.product_template}
+                  resolvedLayout={resolved}
+                  showPanelOverlays={true}
+                  showPanelLabels={true}
+                  showSafeZones={false}
+                  showFoldLines={true}
+                />
+              </div>
+            )}
+
+            {/* Design mode — Mobile: single panel crop */}
+            {designing && (
+              <div
+                className="lg:hidden overflow-hidden rounded-lg"
+                style={{ aspectRatio: `${productTemplate.width_mm} / ${productTemplate.height_mm / 4}` }}
+              >
+                <div
+                  style={{
+                    transform: `translateY(-${(activePanel - 1) * 25}%)`,
+                    transition: 'transform 0.4s ease',
+                  }}
+                >
+                  <ConcertinaPreview
+                    productTemplate={effectiveState.product_template}
+                    resolvedLayout={resolved}
+                    showPanelOverlays={false}
+                    showPanelLabels={false}
+                    showSafeZones={false}
+                    showFoldLines={false}
+                    highlightFieldKeys={clampedFieldKeys}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Design mode — Desktop: zoomed in (panel focus) or zoomed out (full artboard) */}
+            {designing && (
+              <div className="hidden lg:block">
+                <div
+                  className="rounded-lg cursor-pointer"
+                  style={{
+                    overflow: desktopZoomed ? 'hidden' : 'visible',
+                    maxHeight: desktopZoomed ? '75vh' : 'none',
+                    transition: 'max-height 0.4s ease',
+                  }}
+                  onClick={() => {
+                    if (desktopZoomed) setDesktopZoomed(false);
+                  }}
+                >
+                  <div
+                    style={{
+                      transform: desktopZoomed ? `translateY(-${(activePanel - 1) * 25}%)` : 'translateY(0%)',
+                      transition: 'transform 0.4s ease',
+                    }}
+                  >
+                    <ConcertinaPreview
+                      productTemplate={effectiveState.product_template}
+                      resolvedLayout={resolved}
+                      showPanelOverlays={false}
+                      showPanelLabels={false}
+                      showSafeZones={false}
+                      showFoldLines={true}
+                      highlightFieldKeys={clampedFieldKeys}
+                      focusPanel={desktopZoomed ? `panel_${activePanel}` : undefined}
+                      onPanelClick={!desktopZoomed ? (panelNum) => {
+                        setActivePanel(panelNum);
+                        setDesktopZoomed(true);
+                      } : undefined}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Resolving indicator */}
             {designing && isResolving && (
@@ -344,9 +436,14 @@ export function ConcertinaPageClient({
                 {/* Form */}
                 <div className="border-t border-brand-200/60 pt-4">
                   <ConcertinaForm
+                    fields={effectiveState.fields}
                     values={values}
                     onChange={handleChange}
                     panelWarnings={panelWarnings}
+                    activePanel={activePanel}
+                    onPanelChange={setActivePanel}
+                    disabledFields={disabledFields}
+                    onToggleField={toggleField}
                   />
                 </div>
 

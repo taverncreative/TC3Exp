@@ -68,12 +68,12 @@ export async function createDesign(
   const cardFrontUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${paths.cardFront}`;
   const thumbnailUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${paths.thumbnail}`;
 
-  // DPI slug: {suite-slug}-a5-invitation
-  const dpiSlug = `${trimmedSlug}-a5-invitation`;
+  // DPI slug: {suite-slug}-5x7-invitation
+  const dpiSlug = `${trimmedSlug}-5x7-invitation`;
   // SKU: full slug (hyphenated) + short timestamp to avoid collisions
   const skuBase = trimmedSlug.toUpperCase().replace(/-/g, '');
   const skuSuffix = Date.now().toString(36).slice(-4).toUpperCase();
-  const sku = `${skuBase.slice(0, 10)}-A5P-${skuSuffix}`;
+  const sku = `${skuBase.slice(0, 10)}-57P-${skuSuffix}`;
 
   // Check suite slug uniqueness
   const { data: existingSuite } = await supabase

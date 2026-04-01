@@ -12,11 +12,11 @@ export const V1_DEFAULTS = {
   /** The product type all V1 designs belong to */
   productType: { slug: 'invitation' },
 
-  /** The physical card format all V1 designs use */
-  productTemplate: { slug: 'a5-portrait' },
+  /** The physical card format all V1 designs use (5×7 inch = 127×177.8mm) */
+  productTemplate: { slug: '5x7-portrait' },
 
   /** The shared layout template all V1 designs inherit from */
-  layoutTemplate: { slug: 'centred-floral-a5-portrait' },
+  layoutTemplate: { slug: 'centred-floral-5x7-portrait' },
 
   /** The pricing template applied to all V1 designs */
   pricingTemplate: { name: 'Standard Invitation Pricing' },

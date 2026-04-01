@@ -22,6 +22,7 @@ import type {
   DPIZoneOverride,
   GlobalColourSwatch,
   PricingTier,
+  DPICustomField,
 } from '../types/schema';
 
 // =============================================================================
@@ -42,6 +43,7 @@ export interface ProductPageData {
   zoneOverrides: DPIZoneOverride[];
   swatches: GlobalColourSwatch[];
   pricingTiers: PricingTier[];
+  customFields: DPICustomField[];
 }
 
 /**
@@ -83,6 +85,7 @@ export async function loadProductPageData(
     placedAssetsResult,
     swatchesResult,
     pricingTiersResult,
+    customFieldsResult,
   ] = await Promise.all([
     supabase
       .from('product_templates')
@@ -134,6 +137,11 @@ export async function loadProductPageData(
       .select('*')
       .eq('pricing_template_id', dpi.pricing_template_id)
       .order('min_quantity'),
+    supabase
+      .from('dpi_custom_fields')
+      .select('*')
+      .eq('dpi_id', dpi.id)
+      .order('sort_order'),
   ]);
 
   // Bail if critical data is missing
@@ -152,6 +160,12 @@ export async function loadProductPageData(
   for (const override of fieldOverrides) {
     if (override.typography_preset_id) presetIds.add(override.typography_preset_id);
     if (override.connector_preset_id) presetIds.add(override.connector_preset_id);
+  }
+  const customFields: DPICustomField[] = (customFieldsResult.data ?? []).map(coerceCustomField);
+  for (const cf of customFields) {
+    if (cf.typography_preset_id) presetIds.add(cf.typography_preset_id);
+    if (cf.repeater_header_preset_id) presetIds.add(cf.repeater_header_preset_id);
+    if (cf.repeater_body_preset_id) presetIds.add(cf.repeater_body_preset_id);
   }
 
   // 4. Load referenced typography presets
@@ -174,6 +188,7 @@ export async function loadProductPageData(
     zoneOverrides: (zoneOverridesResult.data ?? []).map(coerceZoneOverride),
     swatches: (swatchesResult.data ?? []).map(coerceSwatch),
     pricingTiers: (pricingTiersResult.data ?? []).map(coercePricingTier),
+    customFields,
   };
 }
 
@@ -315,5 +330,14 @@ function coercePricingTier(row: any): PricingTier {
     max_quantity: numOrNull(row.max_quantity),
     unit_price_pence: num(row.unit_price_pence),
     sort_order: num(row.sort_order),
+  };
+}
+
+function coerceCustomField(row: any): DPICustomField {
+  return {
+    ...row,
+    sort_order: num(row.sort_order),
+    max_font_size_pt: numOrNull(row.max_font_size_pt),
+    width_pct: num(row.width_pct),
   };
 }

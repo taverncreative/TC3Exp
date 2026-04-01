@@ -14,6 +14,7 @@ import type {
   DPIPlacedAsset,
   DPIFieldOverride,
   DPIZoneOverride,
+  DPICustomField,
   GlobalColourSwatch,
   PricingTier,
   CustomerFieldValues,
@@ -43,6 +44,7 @@ interface ProductPageClientProps {
   zoneOverrides: DPIZoneOverride[];
   swatches: GlobalColourSwatch[];
   pricingTiers: PricingTier[];
+  customFields?: DPICustomField[];
 }
 
 export function ProductPageClient({
@@ -58,6 +60,7 @@ export function ProductPageClient({
   zoneOverrides,
   swatches,
   pricingTiers,
+  customFields,
 }: ProductPageClientProps) {
   const { addItem, items } = useCart();
   const router = useRouter();
@@ -111,10 +114,12 @@ export function ProductPageClient({
         placedAssets,
         typographyPresets,
         defaultAccentSwatch: defaultSwatch,
+        customFields,
       }),
     [
       productTemplate, baseFields, baseZones, baseAssetSlots, baseAccentRules,
       fieldOverrides, zoneOverrides, placedAssets, typographyPresets, defaultSwatch,
+      customFields,
     ]
   );
 

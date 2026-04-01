@@ -10,13 +10,6 @@ const NAV_LINKS = [
   { href: '/orders/lookup', label: 'Order Lookup' },
 ] as const;
 
-const ADMIN_LINKS = [
-  { href: '/admin/designs', label: 'Designs' },
-  { href: '/admin/concertinas', label: 'Concertinas' },
-  { href: '/admin/orders', label: 'Orders' },
-  { href: '/admin/fonts', label: 'Fonts' },
-] as const;
-
 export function SiteHeader() {
   const pathname = usePathname();
   const { items } = useCart();
@@ -26,35 +19,9 @@ export function SiteHeader() {
   if (isAdmin) {
     return (
       <header className="sticky top-0 z-50 bg-neutral-900 text-white">
-        <div className="max-w-5xl mx-auto px-4 h-12 flex items-center justify-between">
-          <div className="flex items-center gap-6">
-            <Link href="/admin" className="text-xs font-mono text-neutral-400 hover:text-white transition-colors">
-              ADMIN
-            </Link>
-            <nav className="flex items-center gap-4">
-              {ADMIN_LINKS.map((link) => {
-                const isActive = pathname === link.href || pathname.startsWith(link.href + '/');
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    className={`text-xs transition-colors ${
-                      isActive
-                        ? 'text-white font-medium'
-                        : 'text-neutral-500 hover:text-neutral-300'
-                    }`}
-                  >
-                    {link.label}
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-          <Link
-            href="/"
-            className="text-xs text-neutral-500 hover:text-neutral-300 transition-colors"
-          >
-            View Site
+        <div className="px-4 h-12 flex items-center">
+          <Link href="/admin" className="text-xs font-mono text-neutral-400 hover:text-white transition-colors tracking-wider">
+            TC3 ADMIN
           </Link>
         </div>
       </header>

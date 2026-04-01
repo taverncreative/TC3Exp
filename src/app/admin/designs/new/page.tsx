@@ -6,8 +6,8 @@ export default async function NewDesignPage() {
   const swatches = await loadSwatchesForEdit();
 
   return (
-    <div className="min-h-screen">
-      <main className="max-w-2xl mx-auto px-4 py-6">
+    <div className="bg-neutral-50">
+      <main className="max-w-2xl mx-auto px-6 py-6">
         <h1 className="text-xl font-medium tracking-tight mb-2">
           Add New Invitation Design
         </h1>

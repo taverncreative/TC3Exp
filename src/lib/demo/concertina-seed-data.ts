@@ -53,6 +53,7 @@ export const concertinaProductTemplate: ProductTemplate = {
   id: 'tmpl-concertina-148x420',
   name: 'Concertina 148×420',
   slug: 'concertina-148x420',
+  product_type_id: 'pt-concertina-invitation',
   width_mm: 148,
   height_mm: 420,
   bleed_mm: 3,
@@ -86,11 +87,11 @@ export const concertinaTypographyPresets: TypographyPreset[] = [
   { id: 'tp-cc-guest-info-heading', name: 'Concertina Guest Info Heading', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#1a1a1a', created_at: ts, updated_at: ts },
   { id: 'tp-cc-guest-info-body', name: 'Concertina Guest Info Body', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#1a1a1a', created_at: ts, updated_at: ts },
 
-  // Panel 4: RSVP — Montserrat 7.5pt unified
-  { id: 'tp-cc-rsvp-heading', name: 'Concertina RSVP Heading', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#1a1a1a', created_at: ts, updated_at: ts },
-  { id: 'tp-cc-rsvp-body', name: 'Concertina RSVP Body', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#1a1a1a', created_at: ts, updated_at: ts },
-  { id: 'tp-cc-rsvp-tick', name: 'Concertina RSVP Tick Label', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'left', color_hex: '#1a1a1a', created_at: ts, updated_at: ts },
-  { id: 'tp-cc-rsvp-return-addr', name: 'Concertina Return Address', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#1a1a1a', created_at: ts, updated_at: ts },
+  // Panel 4: RSVP
+  { id: 'tp-cc-rsvp-heading', name: 'Concertina RSVP Heading', font_family: 'Cormorant Garamond', font_weight: 400, font_style: 'italic', font_size_pt: 18, line_height_ratio: 1.3, letter_spacing_em: 0, text_transform: 'none', text_align: 'center', color_hex: '#000000', created_at: ts, updated_at: ts },
+  { id: 'tp-cc-rsvp-body', name: 'Concertina RSVP Body', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#000000', created_at: ts, updated_at: ts },
+  { id: 'tp-cc-rsvp-tick', name: 'Concertina RSVP Tick Label', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'left', color_hex: '#000000', created_at: ts, updated_at: ts },
+  { id: 'tp-cc-rsvp-return-addr', name: 'Concertina Return Address', font_family: 'Montserrat', font_weight: 400, font_style: 'normal', font_size_pt: 7.5, line_height_ratio: 1.89, letter_spacing_em: 0.1, text_transform: 'uppercase', text_align: 'center', color_hex: '#000000', created_at: ts, updated_at: ts },
 ];
 
 // =============================================================================
@@ -129,7 +130,7 @@ export const concertinaLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-cc-event-date', layout_template_id: 'lt-concertina-classic',
-    field_key: 'event_date', label: 'Date', side: 'front', section: 'panel_1',
+    field_key: 'event_date', label: 'Date · Location', side: 'front', section: 'panel_1',
     field_type: 'date', placeholder: null, default_value: null,
     max_characters: null, max_lines: null, is_required: true, sort_order: 2,
     typography_preset_id: 'tp-cc-date', y_position_mm: 68, x_center_mm: null,
@@ -141,8 +142,8 @@ export const concertinaLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-cc-venue-name', layout_template_id: 'lt-concertina-classic',
-    field_key: 'venue_name', label: 'Venue', side: 'front', section: 'panel_1',
-    field_type: 'text', placeholder: 'Venue name', default_value: null,
+    field_key: 'venue_name', label: 'Location', side: 'front', section: 'panel_1',
+    field_type: 'text', placeholder: 'Kent, UK', default_value: null,
     max_characters: 50, max_lines: null, is_required: true, sort_order: 3,
     typography_preset_id: 'tp-cc-venue', y_position_mm: 80, x_center_mm: null,
     width_pct: 80, is_accent_colored: false, connector_is_accent_colored: false,
@@ -243,9 +244,9 @@ export const concertinaLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-cc-rsvp-date', layout_template_id: 'lt-concertina-classic',
-    field_key: 'rsvp_date', label: 'RSVP By Date', side: 'front', section: 'panel_4',
-    field_type: 'text', placeholder: 'Please respond by 1st May 2027', default_value: null,
-    max_characters: 60, max_lines: null, is_required: false, sort_order: 31,
+    field_key: 'rsvp_date', label: 'RSVP Body Text', side: 'front', section: 'panel_4',
+    field_type: 'textarea', placeholder: 'Please respond by 1st May 2027', default_value: null,
+    max_characters: 200, max_lines: 3, is_required: false, sort_order: 31,
     typography_preset_id: 'tp-cc-rsvp-body', y_position_mm: 345, x_center_mm: null,
     width_pct: 75, is_accent_colored: false, connector_is_accent_colored: false,
     min_font_size_pt: 6, max_font_size_pt: null, names_connector: null,

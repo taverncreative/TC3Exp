@@ -7,13 +7,14 @@
 
 import { createServiceClient } from '../supabase/server';
 import type { ProductPageData } from './load-product-page';
-import type { TypographyPreset } from '../types/schema';
+import type { TypographyPreset, DPICustomField } from '../types/schema';
 
 // Re-export the type
 export type { ProductPageData };
 
 export interface DesignConfigData extends ProductPageData {
   allTypographyPresets: TypographyPreset[];
+  customFields: DPICustomField[];
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -39,7 +40,7 @@ export async function loadDesignConfigData(
   // Parallel queries for all related data
   const [
     ptRes, productTypeRes, fieldsRes, zonesRes, arRes, slotsRes,
-    foRes, zoRes, paRes, swRes, prRes,
+    foRes, zoRes, paRes, swRes, prRes, cfRes,
   ] = await Promise.all([
     supabase.from('product_templates').select('*').eq('id', dpi.product_template_id).single(),
     supabase.from('product_types').select('slug').eq('id', dpi.product_type_id).single(),
@@ -52,6 +53,7 @@ export async function loadDesignConfigData(
     supabase.from('dpi_placed_assets').select('*').eq('dpi_id', dpi.id),
     supabase.from('global_colour_swatches').select('*').eq('is_active', true).order('sort_order'),
     supabase.from('pricing_tiers').select('*').eq('pricing_template_id', dpi.pricing_template_id).order('min_quantity'),
+    supabase.from('dpi_custom_fields').select('*').eq('dpi_id', dpi.id).order('sort_order'),
   ]);
 
   if (ptRes.error || !ptRes.data) return null;
@@ -71,6 +73,13 @@ export async function loadDesignConfigData(
     max_font_size_pt: numOrNull(r.max_font_size_pt), names_line_spacing_mm: numOrNull(r.names_line_spacing_mm),
   }));
 
+  const customFields: DPICustomField[] = (cfRes.data ?? []).map((r: any) => ({
+    ...r,
+    sort_order: num(r.sort_order),
+    max_font_size_pt: numOrNull(r.max_font_size_pt),
+    width_pct: num(r.width_pct),
+  }));
+
   // Collect and load typography presets
   const presetIds = new Set<string>();
   for (const f of baseFields) {
@@ -80,6 +89,12 @@ export async function loadDesignConfigData(
   for (const o of fieldOverrides) {
     if (o.typography_preset_id) presetIds.add(o.typography_preset_id);
     if (o.connector_preset_id) presetIds.add(o.connector_preset_id);
+  }
+  for (const cf of customFields) {
+    if (cf.typography_preset_id) presetIds.add(cf.typography_preset_id);
+    if (cf.repeater_header_preset_id) presetIds.add(cf.repeater_header_preset_id);
+    if (cf.repeater_body_preset_id) presetIds.add(cf.repeater_body_preset_id);
+    if (cf.connector_preset_id) presetIds.add(cf.connector_preset_id);
   }
 
   // Load presets: referenced ones for the merge engine, ALL for the config dropdown
@@ -109,5 +124,6 @@ export async function loadDesignConfigData(
     zoneOverrides: (zoRes.data ?? []).map((r: any) => ({ ...r, top_mm: numOrNull(r.top_mm), left_mm: numOrNull(r.left_mm), width_mm: numOrNull(r.width_mm), height_mm: numOrNull(r.height_mm) })),
     swatches: (swRes.data ?? []).map((r: any) => ({ ...r, sort_order: num(r.sort_order) })),
     pricingTiers: (prRes.data ?? []).map((r: any) => ({ ...r, min_quantity: num(r.min_quantity), max_quantity: numOrNull(r.max_quantity), unit_price_pence: num(r.unit_price_pence), sort_order: num(r.sort_order) })),
+    customFields,
   };
 }

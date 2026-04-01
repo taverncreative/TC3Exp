@@ -1,7 +1,7 @@
 /**
  * Demo seed data for the vertical slice.
  *
- * One fully typed DPI ("Botanical Garden A5 Invitation") with all building
+ * One fully typed DPI ("Botanical Garden 5x7 Invitation") with all building
  * blocks wired through real schema types. Uses placeholder colours for
  * artwork since we have no real image assets yet.
  */
@@ -44,15 +44,16 @@ export const demoProductType: ProductType = {
 // =============================================================================
 
 export const demoProductTemplate: ProductTemplate = {
-  id: 'tmpl-a5-portrait',
-  name: 'A5 Portrait',
-  slug: 'a5-portrait',
-  width_mm: 148,
-  height_mm: 210,
+  id: 'tmpl-5x7-portrait',
+  name: '5x7 Portrait',
+  slug: '5x7-portrait',
+  product_type_id: 'pt-invitation',
+  width_mm: 127,
+  height_mm: 177.8,
   bleed_mm: 3,
   dpi: 300,
   orientation: 'portrait',
-  description: 'Standard A5 portrait invitation',
+  description: '5 x 7 inch portrait invitation',
   is_active: true,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
@@ -147,10 +148,10 @@ export const demoTypographyPresets: TypographyPreset[] = [
 // =============================================================================
 
 export const demoLayoutTemplate: LayoutTemplate = {
-  id: 'lt-centred-floral-a5',
-  product_template_id: 'tmpl-a5-portrait',
+  id: 'lt-centred-floral-5x7',
+  product_template_id: 'tmpl-5x7-portrait',
   name: 'Centred Floral Layout',
-  slug: 'centred-floral-a5-portrait',
+  slug: 'centred-floral-5x7-portrait',
   description: 'Classic centred layout with top and bottom floral zones',
   current_version: 1,
   is_active: true,
@@ -165,7 +166,7 @@ export const demoLayoutTemplate: LayoutTemplate = {
 export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   {
     id: 'fld-couple-names',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'couple_names',
     label: 'Names',
     side: 'front',
@@ -197,7 +198,7 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-event-date',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'event_date',
     label: 'Date',
     side: 'front',
@@ -229,7 +230,7 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-event-time',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'event_time',
     label: 'Time',
     side: 'front',
@@ -261,7 +262,7 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-venue-name',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'venue_name',
     label: 'Venue',
     side: 'front',
@@ -293,7 +294,7 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-venue-address',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'venue_address',
     label: 'Venue Address',
     side: 'front',
@@ -325,7 +326,7 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-rsvp-header',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'rsvp_header',
     label: 'RSVP Heading',
     side: 'front',
@@ -357,7 +358,7 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
   },
   {
     id: 'fld-rsvp',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     field_key: 'rsvp_text',
     label: 'RSVP Info',
     side: 'front',
@@ -396,27 +397,27 @@ export const demoLayoutTemplateFields: LayoutTemplateField[] = [
 export const demoLayoutTemplateZones: LayoutTemplateZone[] = [
   {
     id: 'zone-safe-content',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     zone_type: 'safe',
     name: 'Content Safe Area',
     side: 'front',
     top_mm: 50,
     left_mm: 12,
-    width_mm: 124,
-    height_mm: 120,
+    width_mm: 103,
+    height_mm: 100,
     notes: 'All customer text must stay within this area',
     created_at: ts,
     updated_at: ts,
   },
   {
     id: 'zone-excl-top',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     zone_type: 'exclusion',
     name: 'Top Floral Zone',
     side: 'front',
     top_mm: 0,
     left_mm: 0,
-    width_mm: 148,
+    width_mm: 127,
     height_mm: 45,
     notes: 'Reserved for top floral artwork',
     created_at: ts,
@@ -431,7 +432,7 @@ export const demoLayoutTemplateZones: LayoutTemplateZone[] = [
 export const demoLayoutTemplateAccentRules: LayoutTemplateAccentRule[] = [
   {
     id: 'ar-names',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     target_type: 'field_text',
     target_ref: 'couple_names',
     opacity: 1.0,
@@ -442,7 +443,7 @@ export const demoLayoutTemplateAccentRules: LayoutTemplateAccentRule[] = [
   },
   {
     id: 'ar-top-decoration',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     target_type: 'asset_region',
     target_ref: 'top_decoration',
     opacity: 0.3,
@@ -460,15 +461,15 @@ export const demoLayoutTemplateAccentRules: LayoutTemplateAccentRule[] = [
 export const demoLayoutTemplateAssetSlots: LayoutTemplateAssetSlot[] = [
   {
     id: 'slot-background',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     slot_key: 'background',
     label: 'Background',
     side: 'front',
     z_index: -10,
     x_mm: 0,
     y_mm: 0,
-    width_mm: 148,
-    height_mm: 210,
+    width_mm: 127,
+    height_mm: 177.8,
     opacity: 1.0,
     is_required: true,
     is_accent_tintable: false,
@@ -478,14 +479,14 @@ export const demoLayoutTemplateAssetSlots: LayoutTemplateAssetSlot[] = [
   },
   {
     id: 'slot-top-decoration',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     slot_key: 'top_decoration',
     label: 'Top Decoration',
     side: 'front',
     z_index: -5,
     x_mm: 0,
     y_mm: 0,
-    width_mm: 148,
+    width_mm: 127,
     height_mm: 50,
     opacity: 1.0,
     is_required: true,
@@ -496,15 +497,15 @@ export const demoLayoutTemplateAssetSlots: LayoutTemplateAssetSlot[] = [
   },
   {
     id: 'slot-bottom-decoration',
-    layout_template_id: 'lt-centred-floral-a5',
+    layout_template_id: 'lt-centred-floral-5x7',
     slot_key: 'bottom_decoration',
     label: 'Bottom Decoration',
     side: 'front',
     z_index: -5,
     x_mm: 0,
-    y_mm: 170,
-    width_mm: 148,
-    height_mm: 40,
+    y_mm: 144,
+    width_mm: 127,
+    height_mm: 34,
     opacity: 0.8,
     is_required: false,
     is_accent_tintable: true,
@@ -536,9 +537,9 @@ export const demoGlobalSwatches: GlobalColourSwatch[] = [
 // =============================================================================
 
 export const demoPricingTemplate: PricingTemplate = {
-  id: 'price-standard-a5',
-  name: 'Standard A5 Pricing',
-  description: 'Default quantity pricing for A5 invitation cards',
+  id: 'price-standard-5x7',
+  name: 'Standard 5x7 Pricing',
+  description: 'Default quantity pricing for 5x7 invitation cards',
   currency: 'GBP',
   is_active: true,
   created_at: ts,
@@ -546,11 +547,11 @@ export const demoPricingTemplate: PricingTemplate = {
 };
 
 export const demoPricingTiers: PricingTier[] = [
-  { id: 'tier-1', pricing_template_id: 'price-standard-a5', min_quantity: 1, max_quantity: 24, unit_price_pence: 275, sort_order: 1, created_at: ts },
-  { id: 'tier-2', pricing_template_id: 'price-standard-a5', min_quantity: 25, max_quantity: 49, unit_price_pence: 245, sort_order: 2, created_at: ts },
-  { id: 'tier-3', pricing_template_id: 'price-standard-a5', min_quantity: 50, max_quantity: 74, unit_price_pence: 220, sort_order: 3, created_at: ts },
-  { id: 'tier-4', pricing_template_id: 'price-standard-a5', min_quantity: 75, max_quantity: 99, unit_price_pence: 200, sort_order: 4, created_at: ts },
-  { id: 'tier-5', pricing_template_id: 'price-standard-a5', min_quantity: 100, max_quantity: null, unit_price_pence: 185, sort_order: 5, created_at: ts },
+  { id: 'tier-1', pricing_template_id: 'price-standard-5x7', min_quantity: 1, max_quantity: 24, unit_price_pence: 275, sort_order: 1, created_at: ts },
+  { id: 'tier-2', pricing_template_id: 'price-standard-5x7', min_quantity: 25, max_quantity: 49, unit_price_pence: 245, sort_order: 2, created_at: ts },
+  { id: 'tier-3', pricing_template_id: 'price-standard-5x7', min_quantity: 50, max_quantity: 74, unit_price_pence: 220, sort_order: 3, created_at: ts },
+  { id: 'tier-4', pricing_template_id: 'price-standard-5x7', min_quantity: 75, max_quantity: 99, unit_price_pence: 200, sort_order: 4, created_at: ts },
+  { id: 'tier-5', pricing_template_id: 'price-standard-5x7', min_quantity: 100, max_quantity: null, unit_price_pence: 185, sort_order: 5, created_at: ts },
 ];
 
 // =============================================================================
@@ -558,16 +559,16 @@ export const demoPricingTiers: PricingTier[] = [
 // =============================================================================
 
 export const demoDPI: DesignProductInstance = {
-  id: 'dpi-botanical-garden-a5',
+  id: 'dpi-botanical-garden-5x7',
   product_type_id: 'pt-invitation',
-  product_template_id: 'tmpl-a5-portrait',
-  layout_template_id: 'lt-centred-floral-a5',
+  product_template_id: 'tmpl-5x7-portrait',
+  layout_template_id: 'lt-centred-floral-5x7',
   design_suite_id: 'ds-botanical-garden',
-  pricing_template_id: 'price-standard-a5',
+  pricing_template_id: 'price-standard-5x7',
   layout_template_version: 1,
   name: 'Botanical Garden Invitation',
-  slug: 'botanical-garden-a5-invitation',
-  sku: 'BG-A5P-INV-001',
+  slug: 'botanical-garden-5x7-invitation',
+  sku: 'BG-57P-INV-001',
   default_accent_swatch_id: 'sw-sage-green',
   status: 'published',
   published_at: '2026-03-01T00:00:00Z',
@@ -587,7 +588,7 @@ export const demoDPI: DesignProductInstance = {
 export const demoPlacedAssets: DPIPlacedAsset[] = [
   {
     id: 'pa-bg',
-    dpi_id: 'dpi-botanical-garden-a5',
+    dpi_id: 'dpi-botanical-garden-5x7',
     asset_slot_id: 'slot-background',
     asset_url: 'demo:background',
     x_mm: null,
@@ -600,7 +601,7 @@ export const demoPlacedAssets: DPIPlacedAsset[] = [
   },
   {
     id: 'pa-top',
-    dpi_id: 'dpi-botanical-garden-a5',
+    dpi_id: 'dpi-botanical-garden-5x7',
     asset_slot_id: 'slot-top-decoration',
     asset_url: 'demo:top-decoration',
     x_mm: null,
@@ -613,7 +614,7 @@ export const demoPlacedAssets: DPIPlacedAsset[] = [
   },
   {
     id: 'pa-bottom',
-    dpi_id: 'dpi-botanical-garden-a5',
+    dpi_id: 'dpi-botanical-garden-5x7',
     asset_slot_id: 'slot-bottom-decoration',
     asset_url: 'demo:bottom-decoration',
     x_mm: null,

@@ -1,12 +1,13 @@
 import Link from 'next/link';
-import { loadDesignsList, type DesignListItem } from '@/lib/data/load-designs-list';
+import { loadDesignsList } from '@/lib/data/load-designs-list';
+import { DesignsListClient } from './designs-list-client';
 
 export default async function AdminDesignsPage() {
   const designs = await loadDesignsList();
 
   return (
-    <div className="min-h-screen">
-      <main className="max-w-4xl mx-auto px-4 py-6">
+    <div className="bg-neutral-50">
+      <main className="max-w-4xl mx-auto px-6 py-6">
         {designs.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-sm text-neutral-500 mb-4">No designs yet.</p>
@@ -18,89 +19,9 @@ export default async function AdminDesignsPage() {
             </Link>
           </div>
         ) : (
-          <div className="space-y-2">
-            {designs.map((design) => (
-              <DesignRow key={design.slug} design={design} />
-            ))}
-          </div>
+          <DesignsListClient designs={designs} />
         )}
       </main>
-    </div>
-  );
-}
-
-function DesignRow({ design }: { design: DesignListItem }) {
-  const isPublished = design.status === 'published' && design.isActive;
-
-  return (
-    <div className="flex items-center gap-4 rounded-lg border border-neutral-200 bg-white px-4 py-3 hover:border-neutral-300 transition-colors">
-      {/* Thumbnail */}
-      <div className="h-14 w-10 rounded overflow-hidden bg-neutral-100 shrink-0">
-        {design.thumbnailUrl ? (
-          <img
-            src={design.thumbnailUrl}
-            alt=""
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <div className="h-full w-full flex items-center justify-center text-neutral-300 text-[8px]">
-            —
-          </div>
-        )}
-      </div>
-
-      {/* Info */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-neutral-800 truncate">
-            {design.name}
-          </span>
-          <span
-            className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium ${
-              isPublished
-                ? 'bg-green-100 text-green-700'
-                : 'bg-neutral-100 text-neutral-500'
-            }`}
-          >
-            {isPublished ? 'Published' : 'Draft'}
-          </span>
-        </div>
-        <p className="text-xs text-neutral-400 mt-0.5 font-mono truncate">
-          {design.slug}
-        </p>
-      </div>
-
-      {/* Date */}
-      <div className="hidden sm:block text-xs text-neutral-400 shrink-0">
-        {isPublished && design.publishedAt
-          ? new Date(design.publishedAt).toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'short',
-            })
-          : new Date(design.createdAt).toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'short',
-            })}
-      </div>
-
-      {/* Actions */}
-      <div className="flex items-center gap-3 shrink-0">
-        <Link
-          href={`/admin/designs/${design.slug}`}
-          className="text-xs font-medium text-neutral-600 hover:text-neutral-900 transition-colors"
-        >
-          Config
-        </Link>
-        {isPublished && (
-          <Link
-            href={`/products/${design.slug}`}
-            className="text-xs text-neutral-400 hover:text-neutral-700 transition-colors"
-            target="_blank"
-          >
-            View
-          </Link>
-        )}
-      </div>
     </div>
   );
 }
